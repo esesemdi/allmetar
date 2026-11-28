@@ -19,53 +19,58 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- round 3: text products and nearby reports
-          g cfps-text-cywg.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYWG&alpha=upperwind&alpha=sigmet&alpha=airmet&alpha=pirep"
-          g cfps-text-cyvr.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYVR&alpha=upperwind&alpha=sigmet&alpha=airmet&alpha=pirep"
-          g cfps-text-cyyz.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYYZ&alpha=sigmet&alpha=airmet&alpha=pirep"
-          g cfps-text-ckk7.json "https://plan.navcanada.ca/weather/api/alpha/?site=CKK7&alpha=upperwind&alpha=sigmet&alpha=airmet&alpha=pirep&alpha=metar&alpha=taf"
-          g cfps-radius.json "https://plan.navcanada.ca/weather/api/alpha/?point=CYWG|site|-97.24,49.91&radius=100&alpha=sigmet&alpha=airmet&alpha=pirep"
-          python3 - <<'PY' | tee cfps-text.txt
-          import json
-          for f in ('cfps-text-cywg.json','cfps-text-cyvr.json','cfps-text-cyyz.json','cfps-text-ckk7.json','cfps-radius.json'):
+          # --- round 4: how area products are asked for
+          for s in CYWG CYVR CYYZ CYUL CYHZ CYEG CYYC CYQB CYXE CYZF CYFB CYYT; do
+            g "cfps-area-$s.json" "https://plan.navcanada.ca/weather/api/alpha/?site=$s&alpha=sigmet&alpha=airmet&alpha=pirep"
+          done
+          g cfps-fir.json "https://plan.navcanada.ca/weather/api/alpha/?site=CZWG&site=CZEG&site=CZYZ&site=CZUL&site=CZQM&site=CZVR&site=CZQX&alpha=sigmet&alpha=airmet&alpha=pirep"
+          g cfps-point1.json "https://plan.navcanada.ca/weather/api/alpha/?point=CYWG%7Csite%7C-97.24,49.91&radius=200&alpha=sigmet&alpha=airmet&alpha=pirep"
+          g cfps-point2.json "https://plan.navcanada.ca/weather/api/alpha/?point=-97.24,49.91&radius=200&alpha=sigmet&alpha=airmet&alpha=pirep"
+          g cfps-point3.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYWG&radius=200&alpha=sigmet&alpha=airmet&alpha=pirep"
+          g cfps-multi-uw.json "https://plan.navcanada.ca/weather/api/alpha/?site=CKK7&site=CYAV&site=CYWG&site=CYBR&site=CYQK&site=CYPG&alpha=upperwind"
+          python3 - <<'PY' | tee cfps-area.txt
+          import json, glob
+          for f in sorted(glob.glob('cfps-area-*.json')) + ['cfps-fir.json','cfps-point1.json','cfps-point2.json','cfps-point3.json','cfps-multi-uw.json']:
               try:
                   c = json.load(open(f))
               except Exception as e:
-                  print(f, 'ERR', e, open(f).read()[:300]); continue
-              print('==', f, json.dumps(c.get('meta'))[:500])
+                  print(f, 'ERR', e, open(f).read()[:200]); continue
+              print('==', f, json.dumps(c.get('meta'))[:300])
               seen = {}
               for e in c.get('data', []):
                   t = e.get('type')
                   seen[t] = seen.get(t, 0) + 1
                   if seen[t] <= 2:
-                      print('  --', {k: (str(v)[:900]) for k, v in e.items()})
-              print('  counts', seen)
+                      print('  --', {k: (str(v)[:700]) for k, v in e.items()})
           PY
-          g awc-metar-bbox.json "https://aviationweather.gov/api/data/metar?bbox=48.9,-98.2,50.9,-95.2&format=json"
-          g awc-metar-bbox-us.json "https://aviationweather.gov/api/data/metar?bbox=47,-98.2,49,-96&format=json"
-          g awc-windtemp.txt "https://aviationweather.gov/api/data/windtemp?region=chi&level=low&fcst=06"
-          g awc-windtemp-all.txt "https://aviationweather.gov/api/data/windtemp?region=all&level=low&fcst=06"
-          g awc-airsigmet.json "https://aviationweather.gov/api/data/airsigmet?format=json"
-          g awc-gairmet.json "https://aviationweather.gov/api/data/gairmet?format=json"
-          g awc-pirep.json "https://aviationweather.gov/api/data/pirep?id=KMSP&distance=150&age=6&format=json"
-          g awc-pirep-raw.txt "https://aviationweather.gov/api/data/pirep?id=KMSP&distance=150&age=6&format=raw"
-          g awc-stationinfo.json "https://aviationweather.gov/api/data/stationinfo?bbox=48.9,-98.2,50.9,-95.2&format=json"
-          python3 - <<'PY' | tee awc-text.txt
+          g wxrecall.html "https://plan.navcanada.ca/wxrecall/"
+          mkdir js
+          i=0
+          for s in $(grep -o -E 'src="[^"]+\.js[^"]*"' wxrecall.html | sed -E 's/src="([^"]+)"/\1/'); do
+            i=$((i+1))
+            case "$s" in http*) u="$s";; /*) u="https://plan.navcanada.ca$s";; *) u="https://plan.navcanada.ca/wxrecall/$s";; esac
+            curl -sS -L -m 60 -A "$UA" "$u" -o "js/$i.js" || true
+          done
+          grep -o -h -E '.{160}(radius|geomNone|"point"|point=|corridor|polygon=|alpha=).{200}' js/*.js 2>/dev/null | head -c 40000 > js-area.txt || true
+          rm -rf js wxrecall.html
+          g awc-isigmet.json "https://aviationweather.gov/api/data/isigmet?format=json"
+          g awc-pirep-ca.json "https://aviationweather.gov/api/data/pirep?id=CYYZ&distance=200&age=12&format=json"
+          g awc-taf-bbox.json "https://aviationweather.gov/api/data/taf?bbox=48.9,-98.2,50.9,-95.2&format=json"
+          python3 - <<'PY' | tee awc-area.txt
           import json
-          for f in ('awc-metar-bbox.json','awc-metar-bbox-us.json','awc-airsigmet.json','awc-gairmet.json','awc-pirep.json','awc-stationinfo.json'):
-              try:
-                  c = json.load(open(f))
-              except Exception as e:
-                  print(f, 'ERR', e, open(f).read()[:200]); continue
-              print('==', f, type(c).__name__, len(c))
-              for e in (c[:2] if isinstance(c, list) else [c]):
-                  print('  --', json.dumps(e)[:1200])
-              if 'metar-bbox' in f or 'stationinfo' in f:
-                  print('  ids', [(e.get('icaoId'), e.get('lat'), e.get('lon')) for e in c][:40])
+          c = json.load(open('awc-isigmet.json'))
+          print('isigmet', len(c), sorted(set((e.get('icaoId'), e.get('firId')) for e in c))[:60])
+          for e in c:
+              if str(e.get('firId', '')).startswith('CZ') or str(e.get('icaoId', '')).startswith('C'):
+                  print('  --', json.dumps(e)[:900]); break
+          try:
+              p = json.load(open('awc-pirep-ca.json'))
+              print('pirep-ca', len(p)); [print('  ', e.get('rawOb')) for e in p[:8]]
+          except Exception as e:
+              print('pirep-ca ERR', e, open('awc-pirep-ca.json').read()[:200])
+          t = json.load(open('awc-taf-bbox.json'))
+          print('taf-bbox', len(t), [(e.get('icaoId'), e.get('lat'), e.get('lon')) for e in t])
           PY
-          head -c 1500 awc-windtemp.txt | tee -a awc-text.txt
-          grep -n -E "^(GFK|INL|FAR|BIS|MOT) " awc-windtemp-all.txt | head | tee -a awc-text.txt
-          head -c 600 awc-pirep-raw.txt | tee -a awc-text.txt
           ls -la | tee ls.txt
           find . -size +1M -delete
           git init -q
