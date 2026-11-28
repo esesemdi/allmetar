@@ -27,8 +27,8 @@ import io.github.esesemdi.allmetar.core.Sync;
 
 /**
  * The home screen, in two sections: INFORMATION (the saved locations, each with its current METAR)
- * and TOOLS (the flight computer). The name in the top left corner alternates between the app's
- * name and the section's; a tap on it moves to the other section.
+ * and TOOLS (the flight computer). The name in the top left corner is typed out letter by letter,
+ * in turn the app's name and the section's; a tap on it moves to the other section.
  */
 public final class MainActivity extends Activity {
     /** Refresh on opening the app when the data is older than this (seconds). */
@@ -39,8 +39,14 @@ public final class MainActivity extends Activity {
     private static final String PREFS = "main";
     private static final String KEY_SECTION = "section";
     private static final String[] SECTIONS = {"INFORMATION", "TOOLS"};
-    private static final long ALTERNATE_MS = 3000;
-    private static final long FADE_MS = 400;
+    /** The typewriter in the corner: a letter appears, a letter goes, the finished word stays. */
+    private static final long TYPE_MS = 130;
+    private static final long ERASE_MS = 70;
+    private static final long HOLD_MS = 3600;
+    private static final long BLINK_MS = 530;
+    private static final int HOLD = 0;
+    private static final int ERASE = 1;
+    private static final int TYPE = 2;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView brand;
@@ -51,20 +57,72 @@ public final class MainActivity extends Activity {
     private LinearLayout list;
     private TextView status;
     private int section;
-    /** True while the corner shows the section's name instead of the app's. */
-    private boolean showingSection;
+    /** The word in the corner, how much of it is written, and what the typewriter is doing. */
+    private String word = "ALLMETAR";
+    private int letters = word.length();
+    private int phase = HOLD;
+    private String next;
+    private long heldSince;
+    private boolean cursor = true;
     private final Runnable onChange = this::render;
-    private final Runnable alternate = new Runnable() {
+    private final Runnable typewriter = new Runnable() {
         @Override
         public void run() {
-            brand.animate().alpha(0f).setDuration(FADE_MS).withEndAction(() -> {
-                showingSection = !showingSection;
-                brand.setText(showingSection ? SECTIONS[section] : "ALLMETAR");
-                brand.animate().alpha(1f).setDuration(FADE_MS).start();
-            }).start();
-            handler.postDelayed(this, ALTERNATE_MS);
+            long wait;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (phase == HOLD) {
+                if (now - heldSince >= HOLD_MS) {
+                    next = word.equals("ALLMETAR") ? SECTIONS[section] : "ALLMETAR";
+                    phase = ERASE;
+                    cursor = true;
+                    wait = ERASE_MS;
+                } else {
+                    cursor = !cursor; // the underscore blinks while the word rests
+                    wait = BLINK_MS;
+                }
+            } else if (phase == ERASE) {
+                if (letters > 0) {
+                    letters--;
+                    wait = ERASE_MS;
+                } else {
+                    word = next;
+                    phase = TYPE;
+                    wait = TYPE_MS * 2; // a breath before the new word
+                }
+            } else {
+                if (letters < word.length()) {
+                    letters++;
+                    wait = TYPE_MS;
+                } else {
+                    phase = HOLD;
+                    heldSince = now;
+                    wait = BLINK_MS;
+                }
+            }
+            drawBrand();
+            handler.postDelayed(this, wait);
         }
     };
+
+    /** The written part of the word and the underscore after it (kept in place, unseen, while it is off). */
+    private void drawBrand() {
+        android.text.SpannableString text = new android.text.SpannableString(word.substring(0, letters) + "_");
+        if (!cursor) {
+            text.setSpan(new android.text.style.ForegroundColorSpan(0), text.length() - 1, text.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        brand.setText(text);
+    }
+
+    private void restBrand(String shown) {
+        handler.removeCallbacks(typewriter);
+        word = shown;
+        letters = shown.length();
+        phase = HOLD;
+        cursor = true;
+        heldSince = android.os.SystemClock.uptimeMillis();
+        drawBrand();
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -152,13 +210,13 @@ public final class MainActivity extends Activity {
         addButton.setVisibility(section == 0 ? View.VISIBLE : View.INVISIBLE);
         tools.setVisibility(section == 1 ? View.VISIBLE : View.GONE);
         if (byUser) {
-            // say where we are now, then go back to alternating
-            handler.removeCallbacks(alternate);
-            brand.animate().cancel();
-            brand.setAlpha(1f);
-            showingSection = true;
-            brand.setText(SECTIONS[section]);
-            handler.postDelayed(alternate, ALTERNATE_MS);
+            // type where we are now straight away, then carry on taking turns
+            handler.removeCallbacks(typewriter);
+            next = SECTIONS[section];
+            phase = ERASE;
+            cursor = true;
+            drawBrand();
+            handler.postDelayed(typewriter, ERASE_MS);
         }
     }
 
@@ -168,16 +226,14 @@ public final class MainActivity extends Activity {
         App.addListener(onChange);
         render();
         refresh(false);
-        handler.removeCallbacks(alternate);
-        handler.postDelayed(alternate, ALTERNATE_MS);
+        restBrand("ALLMETAR");
+        handler.postDelayed(typewriter, BLINK_MS);
     }
 
     @Override
     protected void onStop() {
         App.removeListener(onChange);
-        handler.removeCallbacks(alternate);
-        brand.animate().cancel();
-        brand.setAlpha(1f);
+        handler.removeCallbacks(typewriter);
         super.onStop();
     }
 

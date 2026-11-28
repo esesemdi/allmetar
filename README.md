@@ -22,20 +22,27 @@ Long-press the widget to change its location later.
 | Where | Content | Source |
 | --- | --- | --- |
 | List | Current METAR and flight category of each saved location | aviationweather.gov |
-| WX | Current TAF, then the 5 latest METARs with the SIGMETs, AIRMETs and pilot reports within 100 NM, newest first | aviationweather.gov, NAV CANADA CFPS |
-| WX, History | One METAR every 3 hours for the past 7 days, and the area reports that are over | as above |
-| GFA | Radar still and graphic area forecast (Canada) | NAV CANADA CFPS |
-| GFA | Radar still and regional forecast charts (contiguous US) | weather.gov, aviationweather.gov |
-| GFA | Fire and smoke: hotspots of the last 24 hours and fires still burning within 300 NM, with the smoke forecast up to 48 hours ahead | Canadian Wildland Fire Information System (Natural Resources Canada), Environment and Climate Change Canada (FireWork) |
-| GFA | Fires within 100 NM that the fire agencies report as not out: distance, size, stage of control or containment | CWFIS active fires as republished by Esri Canada; National Interagency Fire Center (US) |
-| GFA | Upper winds and temperatures (Canada) | NAV CANADA CFPS |
-| Aerodrome | Pressure and density altitude, wind along each runway, daylight | worked out from the latest METAR |
+| Weather | Current TAF | aviationweather.gov |
+| Weather | Now: pressure and density altitude, and the wind on each runway drawn as head or tail wind and crosswind | worked out from the latest METAR |
+| Weather | The 5 latest METARs with the SIGMETs, AIRMETs and pilot reports within 100 NM, newest first | aviationweather.gov, NAV CANADA CFPS |
+| Weather | Radar still and graphic area forecast (Canada) | NAV CANADA CFPS |
+| Weather | Radar still and regional forecast charts (contiguous US) | weather.gov, aviationweather.gov |
+| Weather | Upper winds and temperatures (Canada) | NAV CANADA CFPS |
+| Weather, folded away | Fire and smoke: hotspots of the last 24 hours and fires still burning within 300 NM, with the smoke forecast up to 48 hours ahead | Canadian Wildland Fire Information System (Natural Resources Canada), Environment and Climate Change Canada (FireWork) |
+| Weather, folded away | Fires within 100 NM that the fire agencies report as not out: distance, size, stage of control or containment | CWFIS active fires as republished by Esri Canada; National Interagency Fire Center (US) |
+| Weather, History | One METAR every 3 hours for the past 7 days, the area reports that are over, and the radar pictures and charts of the past week | as above |
 | Aerodrome | Frequencies, runways, elevation | OurAirports (bundled, community data) |
+| Aerodrome | Daylight: the day as a bar with sunrise, sunset and civil twilight | worked out from the position |
 | Aerodrome | NOTAMs (Canadian aerodromes) | NAV CANADA CFPS |
 | Aerodrome | Sketch and VFR terminal procedures charts (Canada) | your own chart pack, see below |
 
-The name in the top left corner alternates between the app's and the section's; tap it to switch
-between Information and Tools.
+The name in the top left corner is typed out letter by letter, in turn the app's and the
+section's; tap it to switch between Information and Tools.
+
+History keeps one radar picture per three hours and one chart of each kind per valid time, for a
+week. A picture is kept whenever you look at it, and with every background update while the phone
+is on Wi-Fi (not on mobile data: a week of pictures is around 10 MB per region). Tap a line of the
+history to see the picture.
 
 The dot beside an identifier is the flight category of the latest METAR: green VFR, blue MVFR,
 red IFR, magenta LIFR. An aerodrome that reports no weather of its own gets the nearest METAR
@@ -66,7 +73,7 @@ Runway numbers are magnetic and METAR winds are true, so the wind along each run
 magnetic variation at the aerodrome (WMM2025). Runway numbers are rounded to 10 degrees: treat the
 components as close, not exact.
 
-Swipe sideways to move between the Aerodrome, WX and GFA tabs. Pull down to refresh, on the list
+Swipe sideways to move between the Aerodrome and Weather tabs. Pull down to refresh, on the list
 and inside a location. Tap a radar picture, chart or sketch to see it full screen (pinch to zoom).
 
 Press any word of a METAR, TAF, SIGMET, AIRMET, pilot report or NOTAM on a location's screen to

@@ -318,4 +318,45 @@ public class ImageryTest {
         }
         assertTrue(FireMap.hotspotsUrl(49.91, -97.24).contains("outputFormat=csv"));
     }
+
+    // ------------------------------------------------------------ pictures kept for the history
+
+    @Test
+    public void picturesKeptAreTheRadarShownAndTheChartsValidNow() {
+        long t0 = 1795867200L; // a whole six hours
+        List<Imagery.Pic> ca = Arrays.asList(
+                new Imagery.Pic(Imagery.RADAR, "RAIN", "CASWL", "u1", "cfps-1", t0 + 600, 0, 1f),
+                new Imagery.Pic(Imagery.RADAR, "SNOW", "CASWL", "u2", "cfps-2", t0 + 600, 0, 1f),
+                new Imagery.Pic(Imagery.GFA, "CLOUDS & WX", "28 12Z", "u3", "cfps-3", t0, 0, 1f),
+                new Imagery.Pic(Imagery.GFA, "CLOUDS & WX", "28 18Z", "u4", "cfps-4", t0 + 21600, 0, 1f),
+                new Imagery.Pic(Imagery.GFA, "ICING & TURB", "28 12Z", "u5", "cfps-5", t0, 0, 1f),
+                new Imagery.Pic(Imagery.GFA, "ICING & TURB", "28 18Z", "u6", "cfps-6", t0 + 21600, 0, 1f));
+        long now = t0 + 1800;
+        List<Imagery.Pic> keep = Imagery.toKeep(ca, "SNOW", now);
+        assertEquals(3, keep.size());
+        assertEquals("cfps-2", keep.get(0).key);
+        assertEquals("cfps-3", keep.get(1).key);
+        assertEquals("cfps-5", keep.get(2).key);
+        assertEquals(t0 + 600, Imagery.historyTime(keep.get(0), now));
+        assertEquals(t0, Imagery.historyTime(keep.get(1), now));
+        assertEquals("rain and snow of the same hours are one piece of history",
+                Imagery.historySlot(ca.get(0), now), Imagery.historySlot(ca.get(1), now));
+        assertTrue(!Imagery.historySlot(ca.get(2), now).equals(Imagery.historySlot(ca.get(3), now)));
+        assertTrue(!Imagery.historySlot(ca.get(2), now).equals(Imagery.historySlot(ca.get(4), now)));
+        assertTrue(Imagery.isHistoryYet(ca.get(2), now));
+        assertTrue("a chart for six hours from now is not history", !Imagery.isHistoryYet(ca.get(3), now));
+
+        List<Imagery.Pic> us = Imagery.us("KMVX", 47.95, -97.18);
+        List<Imagery.Pic> kept = Imagery.toKeep(us, null, now);
+        assertEquals("the radar and one chart: these charts are large", 2, kept.size());
+        assertEquals("nws-KMVX", kept.get(0).key);
+        assertEquals("+3H", kept.get(1).frame);
+        assertEquals(now, Imagery.historyTime(kept.get(0), now));
+        assertEquals(t0, Imagery.historyTime(kept.get(1), now));
+        assertEquals(Imagery.historySlot(kept.get(0), now), Imagery.historySlot(kept.get(0), now + 3600));
+        assertTrue(!Imagery.historySlot(kept.get(0), now).equals(Imagery.historySlot(kept.get(0), now + 3 * 3600)));
+        assertEquals(Imagery.historySlot(kept.get(1), now), Imagery.historySlot(kept.get(1), now + 3 * 3600));
+        assertTrue(!Imagery.historySlot(kept.get(1), now).equals(Imagery.historySlot(kept.get(1), now + 6 * 3600)));
+        assertTrue(Imagery.toKeep(new java.util.ArrayList<Imagery.Pic>(), null, now).isEmpty());
+    }
 }

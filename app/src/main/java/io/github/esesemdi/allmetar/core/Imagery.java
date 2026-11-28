@@ -404,6 +404,59 @@ public final class Imagery {
         return section.equals(RADAR) || current == null ? first : current;
     }
 
+    // ------------------------------------------------------------ pictures kept for the history
+
+    /** A radar picture is kept once per this many seconds, a chart without a valid time likewise. */
+    public static final long RADAR_EVERY = 3 * 3600L;
+    public static final long CHART_EVERY = 6 * 3600L;
+
+    /**
+     * The pictures worth keeping right now: the radar picture that would be shown, and the charts
+     * that are valid now. Charts that come with a valid time: one of each kind. Charts that do not
+     * (the US ones, which are forecasts for a number of hours ahead): the first of the first kind.
+     */
+    public static List<Pic> toKeep(List<Pic> pics, String radarKind, long now) {
+        List<Pic> out = new ArrayList<>();
+        Pic radar = choose(pics, RADAR, radarKind, null, now);
+        if (radar != null) {
+            out.add(radar);
+        }
+        for (String kind : kinds(pics, GFA)) {
+            Pic chart = choose(pics, GFA, kind, null, now);
+            if (chart == null) {
+                continue;
+            }
+            out.add(chart);
+            if (chart.validFrom <= 0) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    /** The time a kept picture is filed under: when it is valid, else when it was fetched. */
+    public static long historyTime(Pic p, long now) {
+        if (p.validFrom > 0) {
+            return p.validFrom;
+        }
+        return p.section.equals(RADAR) ? now : now - Math.floorMod(now, CHART_EVERY);
+    }
+
+    /**
+     * Two pictures with the same answer here are the same piece of history, and only the first is
+     * kept: one radar picture per three hours, one chart of each kind per valid time.
+     */
+    public static String historySlot(Pic p, long now) {
+        long time = historyTime(p, now);
+        return p.section.equals(RADAR) ? RADAR + "|" + Math.floorDiv(time, RADAR_EVERY)
+                : p.section + "|" + p.kind + "|" + (p.validFrom > 0 ? time : Math.floorDiv(time, CHART_EVERY));
+    }
+
+    /** False for a chart that is a forecast for later: that is not history yet. */
+    public static boolean isHistoryYet(Pic p, long now) {
+        return p.validFrom <= now + 3600;
+    }
+
     /** Snow rather than rain when it is freezing; by the calendar when no temperature is known. */
     public static String radarKind(int tempC, int month) {
         if (tempC != Conditions.NO_TEMP) {

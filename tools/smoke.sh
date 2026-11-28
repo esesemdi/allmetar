@@ -186,11 +186,14 @@ add_station KGFK
 add_station CKK7
 sleep 35
 shot list-three
-# the name in the corner alternates with the section's every three seconds
-sleep 2
+# the name in the corner is typed out, the app's and the section's in turn
 shot corner-a
-sleep 3
+sleep 1.2
 shot corner-b
+sleep 1.2
+shot corner-c
+sleep 1.2
+shot corner-d
 
 # --- weather watch of one location: on (asks for notifications), visibility at or above 1 SM
 long_press text CYWG TextView
@@ -227,9 +230,13 @@ sleep 4
 tap text AERODROME
 sleep 2
 shot cywg-aerodrome
-adb shell input swipe 540 1700 540 900 400; sleep 1
-shot cywg-aerodrome-2
-adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200; sleep 2
+if scroll_to content-desc "Daylight"; then
+  adb shell input swipe 540 1700 540 1300 300; sleep 1
+  shot cywg-daylight
+else
+  echo "NO DAYLIGHT BAR" | tee -a "$OUT/problems.txt"
+fi
+adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200; sleep 2
 tap text "EDIT AERODROME DATA"
 sleep 2
 shot edit-mode
@@ -296,43 +303,34 @@ sleep 2
 shot decode-notam-qualifier
 tap text AERODROME; sleep 1
 
-# --- WX: TAF on top, then METARs and area reports newest first, history folded away
-tap text WX
-sleep 3
-shot cywg-wx
+# --- WEATHER: TAF on top, the wind on the runways, METARs and area reports newest first
+swipe_left
+sleep 4
+shot swiped-to-weather
 press_in text '/TAF (AMD |COR )?CYWG[\s\S]*' 120 137
 sleep 2
 shot decode-taf-change-group
-tap text WX; sleep 1
-if xy=$(find_xy text '/(METAR |SPECI )?CYWG \d{6}Z .*' TextView); then
+tap text WEATHER; sleep 1
+if scroll_to content-desc "~Wind on runway"; then
+  adb shell input swipe 540 1700 540 1300 300; sleep 1
+  shot cywg-wind-on-runways
+else
+  echo "NO RUNWAY WIND DRAWING" | tee -a "$OUT/problems.txt"
+fi
+if scroll_to text '/(METAR |SPECI )?CYWG \d{6}Z .*' TextView; then
+  adb shell input swipe 540 1700 540 1300 300; sleep 1
+  shot cywg-latest
   press_in text '/(METAR |SPECI )?CYWG \d{6}Z .*' 330 46
   sleep 2
   shot decode-metar-wind
-  tap text WX; sleep 1
+  tap text WEATHER; sleep 1
 else
-  echo "NO METAR LINE ON THE WX PAGE" | tee -a "$OUT/problems.txt"
-fi
-adb shell input swipe 540 1800 540 800 400; sleep 1
-shot cywg-wx-2
-if scroll_to content-desc "Open history"; then
-  shot cywg-history-closed
-  tap content-desc "Open history"
-  sleep 2
-  adb shell input swipe 540 1700 540 900 400; sleep 1
-  shot cywg-history-open
-  adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; sleep 1
-  shot cywg-history-further
-else
-  echo "NO HISTORY FOLD" | tee -a "$OUT/problems.txt"
+  echo "NO METAR LINE ON THE WEATHER PAGE" | tee -a "$OUT/problems.txt"
 fi
 
-# --- GFA: radar, charts, upper winds
-swipe_left
-sleep 6
-shot swiped-to-gfa
-adb shell input swipe 540 900 540 1700 200; adb shell input swipe 540 900 540 1700 200; sleep 4
+# --- radar, charts and upper winds follow the reports
 if scroll_to content-desc "Radar"; then
-  sleep 4
+  adb shell input swipe 540 1700 540 1200 300; sleep 6
   shot cywg-radar
   tap text RAIN; sleep 6
   shot cywg-radar-rain
@@ -345,7 +343,7 @@ else
   shot no-radar
 fi
 if scroll_to content-desc "GFA"; then
-  adb shell input swipe 540 1700 540 900 300; sleep 5
+  adb shell input swipe 540 1700 540 900 300; sleep 6
   shot cywg-gfa
   tap text "ICING & TURB"; sleep 6
   shot cywg-gfa-turb
@@ -353,42 +351,66 @@ else
   echo "NO GFA PICTURE" | tee -a "$OUT/problems.txt"
   shot no-gfa
 fi
-if scroll_to content-desc "Fire and smoke"; then
-  adb shell input swipe 540 1700 540 1000 300; sleep 8
-  shot cywg-fire
-  tap text ALOFT; sleep 2
-  tap text "+24H"; sleep 8
-  shot cywg-fire-aloft-24h
-  tap content-desc "Fire and smoke"; sleep 3
-  shot fire-fullscreen
-  adb shell 'input tap 300 900 & sleep 0.12; input tap 300 900; wait'
-  sleep 2
-  shot fire-zoomed
-  adb shell input keyevent 4
-  sleep 2
-else
-  echo "NO FIRE AND SMOKE MAP" | tee -a "$OUT/problems.txt"
-  shot no-fire-map
-fi
 if scroll_to text "UPPER WINDS"; then
-  adb shell input swipe 540 1700 540 800 300; sleep 2
+  adb shell input swipe 540 1700 540 1000 300; sleep 2
   shot cywg-upper-winds
-  # the periods of the GFA charts may still be on screen above those of the winds
-  if tap_if text '/\d\d \d\dZ' TextView 4 || tap_if text '/\d\d \d\dZ' TextView 1; then sleep 2; shot cywg-upper-winds-next; fi
 else
   echo "NO UPPER WINDS SECTION" | tee -a "$OUT/problems.txt"
 fi
 
-# --- swipe back through the tabs; pull down to refresh inside a location
-swipe_right
-sleep 2
-shot swiped-to-wx
+# --- fires and smoke are folded away until asked for
+if scroll_to content-desc "Open fire and smoke"; then
+  shot cywg-fire-closed
+  tap content-desc "Open fire and smoke"; sleep 3
+  if scroll_to content-desc "Fire and smoke"; then
+    adb shell input swipe 540 1700 540 1000 300; sleep 10
+    shot cywg-fire
+    tap text ALOFT; sleep 2
+    tap text "+24H"; sleep 8
+    shot cywg-fire-aloft-24h
+    tap text SURFACE; sleep 2
+    tap text "+48H"; sleep 8
+    shot cywg-fire-surface-48h
+    tap content-desc "Fire and smoke"; sleep 3
+    shot fire-fullscreen
+    adb shell input keyevent 4
+    sleep 2
+  else
+    echo "NO FIRE AND SMOKE MAP" | tee -a "$OUT/problems.txt"
+    shot no-fire-map
+  fi
+else
+  echo "NO FIRE AND SMOKE FOLD" | tee -a "$OUT/problems.txt"
+fi
+
+# --- history: reports and the pictures that were looked at above
+if scroll_to content-desc "Open history"; then
+  shot cywg-history-closed
+  tap content-desc "Open history"
+  sleep 3
+  adb shell input swipe 540 1700 540 900 400; sleep 1
+  shot cywg-history-open
+  if tap_if content-desc "~GFA " || tap_if content-desc "~RADAR"; then
+    sleep 3
+    shot history-picture
+    adb shell input keyevent 4
+    sleep 2
+  else
+    echo "NO PICTURE IN THE HISTORY" | tee -a "$OUT/problems.txt"
+  fi
+  adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; sleep 1
+  shot cywg-history-further
+else
+  echo "NO HISTORY FOLD" | tee -a "$OUT/problems.txt"
+fi
+
+# --- swipe back to the aerodrome; pull down to refresh inside a location
 swipe_right
 sleep 2
 shot swiped-to-aerodrome
 swipe_left
 sleep 2
-adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200
+adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200
 sleep 1
 adb shell input swipe 540 700 540 1700 2500 &
 sleep 1.6
@@ -409,26 +431,29 @@ sleep 3
 tap text AERODROME
 sleep 2
 shot kgfk-aerodrome
-tap text WX
+tap text WEATHER
 sleep 6
-shot kgfk-wx
+shot kgfk-weather
 adb shell input swipe 540 1800 540 700 400; sleep 1
-shot kgfk-wx-2
-tap text GFA
-sleep 8
-shot kgfk-gfa
-if scroll_to content-desc "Fire and smoke"; then
+shot kgfk-weather-2
+if scroll_to content-desc "GFA"; then
   adb shell input swipe 540 1700 540 1000 300; sleep 8
-  shot kgfk-fire
+  shot kgfk-gfa
 fi
-if scroll_to text "UPPER WINDS"; then shot kgfk-gfa-end; fi
+if scroll_to content-desc "Open fire and smoke"; then
+  tap content-desc "Open fire and smoke"; sleep 3
+  if scroll_to content-desc "Fire and smoke"; then
+    adb shell input swipe 540 1700 540 1000 300; sleep 10
+    shot kgfk-fire
+  fi
+fi
 adb shell input keyevent 4
 sleep 2
 tap text CKK7 TextView
 sleep 3
-tap text WX
+tap text WEATHER
 sleep 3
-shot ckk7-wx
+shot ckk7-weather
 tap text AERODROME
 sleep 2
 shot ckk7-aerodrome

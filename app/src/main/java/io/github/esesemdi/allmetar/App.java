@@ -90,6 +90,8 @@ public final class App {
             long started = now();
             sync(app).refreshAll();
             retryWhenOnlineIfFailed(app, started);
+            // radar pictures and charts for the history of each location (Wi-Fi only)
+            PictureHistory.archive(app);
         });
     }
 
