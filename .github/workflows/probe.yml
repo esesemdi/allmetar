@@ -19,58 +19,65 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- round 4: how area products are asked for
-          for s in CYWG CYVR CYYZ CYUL CYHZ CYEG CYYC CYQB CYXE CYZF CYFB CYYT; do
-            g "cfps-area-$s.json" "https://plan.navcanada.ca/weather/api/alpha/?site=$s&alpha=sigmet&alpha=airmet&alpha=pirep"
-          done
-          g cfps-fir.json "https://plan.navcanada.ca/weather/api/alpha/?site=CZWG&site=CZEG&site=CZYZ&site=CZUL&site=CZQM&site=CZVR&site=CZQX&alpha=sigmet&alpha=airmet&alpha=pirep"
-          g cfps-point1.json "https://plan.navcanada.ca/weather/api/alpha/?point=CYWG%7Csite%7C-97.24,49.91&radius=200&alpha=sigmet&alpha=airmet&alpha=pirep"
-          g cfps-point2.json "https://plan.navcanada.ca/weather/api/alpha/?point=-97.24,49.91&radius=200&alpha=sigmet&alpha=airmet&alpha=pirep"
-          g cfps-point3.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYWG&radius=200&alpha=sigmet&alpha=airmet&alpha=pirep"
-          g cfps-multi-uw.json "https://plan.navcanada.ca/weather/api/alpha/?site=CKK7&site=CYAV&site=CYWG&site=CYBR&site=CYQK&site=CYPG&alpha=upperwind"
-          python3 - <<'PY' | tee cfps-area.txt
-          import json, glob
-          for f in sorted(glob.glob('cfps-area-*.json')) + ['cfps-fir.json','cfps-point1.json','cfps-point2.json','cfps-point3.json','cfps-multi-uw.json']:
-              try:
-                  c = json.load(open(f))
-              except Exception as e:
-                  print(f, 'ERR', e, open(f).read()[:200]); continue
-              print('==', f, json.dumps(c.get('meta'))[:300])
-              seen = {}
-              for e in c.get('data', []):
-                  t = e.get('type')
-                  seen[t] = seen.get(t, 0) + 1
-                  if seen[t] <= 2:
-                      print('  --', {k: (str(v)[:700]) for k, v in e.items()})
-          PY
-          g wxrecall.html "https://plan.navcanada.ca/wxrecall/"
-          mkdir js
-          i=0
-          for s in $(grep -o -E 'src="[^"]+\.js[^"]*"' wxrecall.html | sed -E 's/src="([^"]+)"/\1/'); do
-            i=$((i+1))
-            case "$s" in http*) u="$s";; /*) u="https://plan.navcanada.ca$s";; *) u="https://plan.navcanada.ca/wxrecall/$s";; esac
-            curl -sS -L -m 60 -A "$UA" "$u" -o "js/$i.js" || true
-          done
-          grep -o -h -E '.{160}(radius|geomNone|"point"|point=|corridor|polygon=|alpha=).{200}' js/*.js 2>/dev/null | head -c 40000 > js-area.txt || true
-          rm -rf js wxrecall.html
-          g awc-isigmet.json "https://aviationweather.gov/api/data/isigmet?format=json"
-          g awc-pirep-ca.json "https://aviationweather.gov/api/data/pirep?id=CYYZ&distance=200&age=12&format=json"
-          g awc-taf-bbox.json "https://aviationweather.gov/api/data/taf?bbox=48.9,-98.2,50.9,-95.2&format=json"
-          python3 - <<'PY' | tee awc-area.txt
-          import json
-          c = json.load(open('awc-isigmet.json'))
-          print('isigmet', len(c), sorted(set((e.get('icaoId'), e.get('firId')) for e in c))[:60])
-          for e in c:
-              if str(e.get('firId', '')).startswith('CZ') or str(e.get('icaoId', '')).startswith('C'):
-                  print('  --', json.dumps(e)[:900]); break
-          try:
-              p = json.load(open('awc-pirep-ca.json'))
-              print('pirep-ca', len(p)); [print('  ', e.get('rawOb')) for e in p[:8]]
-          except Exception as e:
-              print('pirep-ca ERR', e, open('awc-pirep-ca.json').read()[:200])
-          t = json.load(open('awc-taf-bbox.json'))
-          print('taf-bbox', len(t), [(e.get('icaoId'), e.get('lat'), e.get('lon')) for e in t])
-          PY
+          # --- round 5: wildfire locations and smoke
+          GM="https://geo.weather.gc.ca/geomet"
+          g geomet-caps-sfc.xml "$GM?service=WMS&version=1.3.0&request=GetCapabilities&layer=RAQDPS-FW.SFC_PM2.5-DIFF"
+          g geomet-caps-eatm.xml "$GM?service=WMS&version=1.3.0&request=GetCapabilities&layer=RAQDPS-FW.EATM_PM2.5-DIFF"
+          g geomet-caps-all.xml "$GM?service=WMS&version=1.3.0&request=GetCapabilities"
+          grep -o '<Name>[^<]*</Name>' geomet-caps-all.xml | sed 's/<[^>]*>//g' | grep -i -E 'FW|PM2|PM10|smoke|fire|hotspot|AQHI' | sort -u | head -200 > geomet-layers.txt
+          wc -c geomet-caps-all.xml >> http.txt; rm -f geomet-caps-all.xml
+          for f in geomet-caps-sfc.xml geomet-caps-eatm.xml; do
+            echo "== $f"; grep -o -E '<(Name|Title)>[^<]*</(Name|Title)>|<Dimension[^>]*>[^<]*</Dimension>|<EX_GeographicBoundingBox>.*</EX_GeographicBoundingBox>|<(west|east|south|north)BoundLatitude>[^<]*|<(west|east)BoundLongitude>[^<]*|<Style>|LegendURL[^>]*>|xlink:href="[^"]*LegendGraphic[^"]*"' "$f" | head -60
+          done | tee geomet-caps.txt
+          B="44.9,-105,54.9,-89.5"
+          g geomet-sfc-wpg.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=RAQDPS-FW.SFC_PM2.5-DIFF&crs=EPSG:4326&bbox=$B&width=900&height=900&format=image/png&transparent=true"
+          g geomet-eatm-wpg.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=RAQDPS-FW.EATM_PM2.5-DIFF&crs=EPSG:4326&bbox=$B&width=900&height=900&format=image/png&transparent=true"
+          g geomet-sfc-na.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=RAQDPS-FW.SFC_PM2.5-DIFF&crs=EPSG:4326&bbox=20,-140,75,-50&width=1200&height=733&format=image/png&transparent=true"
+          g geomet-sfc-total-na.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=RAQDPS-FW.SFC_PM2.5&crs=EPSG:4326&bbox=20,-140,75,-50&width=1200&height=733&format=image/png&transparent=true"
+          g geomet-legend-sfc.png "$GM?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&layer=RAQDPS-FW.SFC_PM2.5-DIFF&sld_version=1.1.0"
+          g geomet-legend-eatm.png "$GM?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&layer=RAQDPS-FW.EATM_PM2.5-DIFF&sld_version=1.1.0"
+          g geomet-featureinfo.json "$GM?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=RAQDPS-FW.SFC_PM2.5-DIFF&query_layers=RAQDPS-FW.SFC_PM2.5-DIFF&crs=EPSG:4326&bbox=$B&width=900&height=900&i=450&j=450&info_format=application/json"
+          head -c 1500 geomet-featureinfo.json; echo
+          CW="https://cwfis.cfs.nrcan.gc.ca"
+          g cwfis-activefires.csv "$CW/downloads/activefires/activefires.csv"
+          (wc -l cwfis-activefires.csv; head -8 cwfis-activefires.csv) | tee cwfis-activefires-head.txt
+          g cwfis-wms-caps.xml "$CW/geoserver/public/wms?service=WMS&version=1.3.0&request=GetCapabilities"
+          grep -o '<Name>[^<]*</Name>' cwfis-wms-caps.xml | sed 's/<[^>]*>//g' | sort -u | head -300 > cwfis-layers.txt
+          grep -o -E '<CRS>[^<]*</CRS>' cwfis-wms-caps.xml | sort -u | head -20 > cwfis-crs.txt
+          rm -f cwfis-wms-caps.xml
+          g cwfis-wfs-active.json "$CW/geoserver/public/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=public:activefires_current&outputFormat=application/json&count=6&srsName=EPSG:4326"
+          g cwfis-wfs-active-bbox.json "$CW/geoserver/public/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=public:activefires_current&outputFormat=application/json&srsName=EPSG:4326&bbox=44.9,-105,54.9,-89.5,urn:ogc:def:crs:EPSG::4326"
+          g cwfis-wfs-active-all.json "$CW/geoserver/public/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=public:activefires_current&outputFormat=application/json&srsName=EPSG:4326"
+          g cwfis-wfs-hotspots.json "$CW/geoserver/public/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=public:hotspots_last24hrs&outputFormat=application/json&count=6&srsName=EPSG:4326"
+          g cwfis-wfs-hotspots-cql.json "$CW/geoserver/public/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=public:hotspots_last24hrs&outputFormat=application/json&srsName=EPSG:4326&propertyName=lat,lon,rep_date,estarea,frp&count=4000"
+          g cwfis-hotspots.csv "$CW/downloads/hotspots/hotspots.csv"
+          (wc -l cwfis-hotspots.csv; head -4 cwfis-hotspots.csv) | tee cwfis-hotspots-head.txt
+          g cwfis-wms-active.png "$CW/geoserver/public/wms?service=WMS&version=1.1.1&request=GetMap&layers=public:activefires_current&srs=EPSG:4326&bbox=-140,40,-50,75&width=1200&height=467&format=image/png&transparent=true"
+          g cwfis-wms-hotspots.png "$CW/geoserver/public/wms?service=WMS&version=1.1.1&request=GetMap&layers=public:hotspots_last24hrs&srs=EPSG:4326&bbox=-140,20,-50,75&width=1200&height=733&format=image/png&transparent=true"
+          for f in cwfis-wfs-active.json cwfis-wfs-active-bbox.json cwfis-wfs-active-all.json cwfis-wfs-hotspots.json cwfis-wfs-hotspots-cql.json; do echo "== $f $(wc -c < $f)"; head -c 1800 "$f"; echo; done | tee cwfis-wfs.txt
+          NI="https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services"
+          g nifc-services.json "$NI?f=json"
+          python3 -c "import json; d=json.load(open('nifc-services.json')); print([s['name'] for s in d.get('services',[]) if 'WFIGS' in s['name'] or 'ncident' in s['name'] or 'erimeter' in s['name']])" | tee nifc-services.txt
+          Q="where=1%3D1&outFields=IncidentName,IncidentSize,PercentContained,FireDiscoveryDateTime,IncidentTypeCategory,POOState,ModifiedOnDateTime_dt&returnGeometry=true&outSR=4326&f=json"
+          g nifc-incidents.json "$NI/WFIGS_Incident_Locations_Current/FeatureServer/0/query?$Q&resultRecordCount=6"
+          g nifc-incidents-box.json "$NI/WFIGS_Incident_Locations_Current/FeatureServer/0/query?$Q&geometry=-125,30,-100,49&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects"
+          g nifc-incidents-count.json "$NI/WFIGS_Incident_Locations_Current/FeatureServer/0/query?where=1%3D1&returnCountOnly=true&f=json"
+          g nifc-layer.json "$NI/WFIGS_Incident_Locations_Current/FeatureServer/0?f=json"
+          python3 -c "import json; d=json.load(open('nifc-layer.json')); print(d.get('name'), d.get('maxRecordCount')); print([f['name'] for f in d.get('fields',[])])" | tee nifc-fields.txt
+          for f in nifc-incidents.json nifc-incidents-box.json nifc-incidents-count.json; do echo "== $f $(wc -c < $f)"; head -c 1500 "$f"; echo; done | tee nifc.txt
+          D=$(date -u +%Y%m%d); Y=$(date -u +%Y); M=$(date -u +%m)
+          P=$(date -u -d yesterday +%Y%m%d); PY=$(date -u -d yesterday +%Y); PM=$(date -u -d yesterday +%m)
+          HM="https://satepsanone.nesdis.noaa.gov/pub/FIRE/web/HMS"
+          g hms-fire-today.txt "$HM/Fire_Points/Text/$Y/$M/hms_fire$D.txt"
+          g hms-fire-yesterday.txt "$HM/Fire_Points/Text/$PY/$PM/hms_fire$P.txt"
+          g hms-smoke-today.kml "$HM/Smoke_Polygons/KML/$Y/$M/hms_smoke$D.kml"
+          g hms-smoke-yesterday.kml "$HM/Smoke_Polygons/KML/$PY/$PM/hms_smoke$P.kml"
+          for f in hms-fire-today.txt hms-fire-yesterday.txt; do echo "== $f $(wc -l < $f)"; head -5 "$f"; done | tee hms.txt
+          for f in hms-smoke-today.kml hms-smoke-yesterday.kml; do echo "== $f $(wc -c < $f)"; head -c 1500 "$f"; echo; grep -c '<Placemark' "$f"; done | tee -a hms.txt
+          g firesmoke-current.html "https://firesmoke.ca/forecasts/current/"
+          head -c 3000 firesmoke-current.html > firesmoke-head.txt; rm -f firesmoke-current.html
+          g firesmoke-home.html "https://firesmoke.ca/forecasts/"
+          grep -o -E '(href|src)="[^"]*"' firesmoke-home.html | sort -u | head -80 > firesmoke-links.txt; rm -f firesmoke-home.html
           ls -la | tee ls.txt
           find . -size +1M -delete
           git init -q
