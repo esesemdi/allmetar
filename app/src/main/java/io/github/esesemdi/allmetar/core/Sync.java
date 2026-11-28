@@ -631,19 +631,34 @@ public final class Sync {
         } catch (IOException | RuntimeException ex) {
             // stays as it was
         }
+        // the fire lists of both countries: an aerodrome near the border has fires on either side
+        final List<FireMap.Fire> all = new ArrayList<>();
+        boolean answered = false;
         try {
             pause();
-            final List<FireMap.Fire> all = FireMap.parseReported(http.get(FireMap.reportedUrl(at[0], at[1])), at[0], at[1]);
-            store.update(id, new Store.Change() {
-                @Override
-                public void apply(Station.Edit e) {
-                    e.fireCount = all.size();
-                    e.fires = new ArrayList<>(all.subList(0, Math.min(all.size(), FireMap.MAX_FIRES)));
-                }
-            });
+            all.addAll(FireMap.parseReported(http.get(FireMap.reportedUrl(at[0], at[1])), at[0], at[1]));
+            answered = true;
         } catch (IOException | RuntimeException ex) {
-            // stays as it was
+            // the other list may still answer
         }
+        try {
+            pause();
+            all.addAll(FireMap.parseReportedUs(http.get(FireMap.reportedUsUrl(at[0], at[1])), at[0], at[1], now));
+            answered = true;
+        } catch (IOException | RuntimeException ex) {
+            // as above
+        }
+        if (!answered) {
+            return; // stays as it was
+        }
+        FireMap.sort(all);
+        store.update(id, new Store.Change() {
+            @Override
+            public void apply(Station.Edit e) {
+                e.fireCount = all.size();
+                e.fires = new ArrayList<>(all.subList(0, Math.min(all.size(), FireMap.MAX_FIRES)));
+            }
+        });
     }
 
     // ------------------------------------------------------------ helpers

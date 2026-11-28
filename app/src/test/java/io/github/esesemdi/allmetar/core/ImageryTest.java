@@ -285,6 +285,9 @@ public class ImageryTest {
         // south,west,north,east for the weather service
         assertTrue(smoke.url, smoke.url.contains("&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900"));
         assertTrue(base.url.contains("basemap_land") && !base.url.contains("transparent"));
+        Imagery.Pic borders = FireMap.borders(49.91, -97.24);
+        assertTrue(borders.url.contains("&bbox=-105.004,44.910,-89.476,54.910") && borders.url.contains("transparent=true"));
+        assertTrue(!borders.key.equals(base.key) && borders.maxAge == 0);
         assertTrue(fires.url.contains("transparent=true") && fires.url.contains("hotspots_last24hrs"));
         assertTrue("only fires seen burning lately keep their outline", fires.url.contains("cql_filter=lastdate%20AFTER%20"));
         assertTrue(fires.url.endsWith("T00:00:00Z;INCLUDE"));

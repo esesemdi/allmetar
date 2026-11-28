@@ -19,7 +19,8 @@ import java.util.Map;
  *
  * Fires and base map: Canadian Wildland Fire Information System (Natural Resources Canada), which
  * covers North America. Smoke: Environment and Climate Change Canada's FireWork forecast (RAQDPS).
- * Fires reported by the fire agencies: the copy of the CWFIS active fire list kept by Esri Canada.
+ * Fires reported by the fire agencies: the copy of the CWFIS active fire list kept by Esri Canada,
+ * and for the United States the National Interagency Fire Center's list of current incidents.
  */
 public final class FireMap {
     public static final String SECTION = "FIRE";
@@ -38,6 +39,10 @@ public final class FireMap {
     static final String CWFIS_WFS = "https://cwfis.cfs.nrcan.gc.ca/geoserver/public/ows";
     static final String GEOMET = "https://geo.weather.gc.ca/geomet";
     static final String REPORTED = "https://services.arcgis.com/wjcPoefzjpzCgffS/arcgis/rest/services/activefires/FeatureServer/0/query";
+    static final String REPORTED_US = "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0/query";
+    /** A US incident nobody has touched for this long is taken to be over. */
+    private static final long US_STALE = 14 * 86400L;
+    private static final double HA_PER_ACRE = 0.40468564224;
     /** The most reported fires kept for one aerodrome (the nearest ones). */
     public static final int MAX_FIRES = 8;
     private static final String SMOKE_SURFACE = "RAQDPS.Sfc_PM2.5-WildfireSmokePlume";
@@ -103,6 +108,12 @@ public final class FireMap {
     public static Imagery.Pic base(double lat, double lon) {
         String url = cwfis(box(lat, lon), "&layers=public:basemap_land,public:basemap_na_lakes,public:basemap_inside_bndry");
         return new Imagery.Pic(SECTION, "", "", url, "fire_base_" + place(lat, lon) + ".png", 0, 0, 1f);
+    }
+
+    /** Provincial and state borders on their own, to draw over the smoke so that they stay visible. */
+    public static Imagery.Pic borders(double lat, double lon) {
+        String url = cwfis(box(lat, lon), "&transparent=true&layers=public:basemap_inside_bndry");
+        return new Imagery.Pic(SECTION, "", "", url, "fire_borders_" + place(lat, lon) + ".png", 0, 0, 1f);
     }
 
     /** Hotspots of the last 24 hours and the outlines of fires seen burning in the last days. */
@@ -231,7 +242,7 @@ public final class FireMap {
         public final String direction;
         /** Size in hectares; negative when not given. */
         public final double hectares;
-        /** OC out of control, BH being held, UC under control; "" when not given. */
+        /** OC out of control, BH being held, UC under control, or words such as "40% CONTAINED"; "" when not given. */
         public final String stage;
         /** Province, territory or park agency, e.g. "MB"; "conus" for the United States. */
         public final String agency;
@@ -279,17 +290,77 @@ public final class FireMap {
         }
     }
 
-    /** Fires that are not out yet in the box around the circle of {@link #NEAR_NM}. */
-    public static String reportedUrl(double lat, double lon) {
+    /** The box around the circle of {@link #NEAR_NM}, as both fire lists want it. */
+    private static String envelope(double lat, double lon) {
         double half = NEAR_NM / 60.0;
         double halfLon = half / Math.cos(Math.toRadians(Math.max(-80, Math.min(80, lat))));
-        return REPORTED + "?where=Stage_of_Control%3C%3E%27EX%27"
-                + "&geometry=" + n(lon - halfLon) + "," + n(lat - half) + "," + n(lon + halfLon) + "," + n(lat + half)
-                + "&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects"
+        return "&geometry=" + n(lon - halfLon) + "," + n(lat - half) + "," + n(lon + halfLon) + "," + n(lat + half)
+                + "&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects";
+    }
+
+    /** Fires the Canadian agencies list near the aerodrome. */
+    public static String reportedUrl(double lat, double lon) {
+        return REPORTED + "?where=1%3D1" + envelope(lat, lon)
                 + "&outFields=Agency,Latitude,Longitude,Hectares__Ha_,Stage_of_Control&returnGeometry=false&f=json";
     }
 
-    /** The reported fires within {@link #NEAR_NM}, nearest first. Throws when the answer is an error. */
+    /** Wildfires (not prescribed burns) the US agencies list near the aerodrome. */
+    public static String reportedUsUrl(double lat, double lon) {
+        return REPORTED_US + "?where=IncidentTypeCategory%3D%27WF%27" + envelope(lat, lon)
+                + "&outFields=IncidentSize,PercentContained,ModifiedOnDateTime_dt,POOState"
+                + "&returnGeometry=true&outSR=4326&f=json";
+    }
+
+    /** The US wildfires within {@link #NEAR_NM} that are not contained yet. Throws when the answer is an error. */
+    public static List<Fire> parseReportedUs(String json, double lat, double lon, long now) {
+        Map<String, Object> root = Json.obj(Json.parse(json));
+        if (!root.containsKey("features")) {
+            throw new IllegalArgumentException("Not a list of fires");
+        }
+        List<Fire> out = new ArrayList<>();
+        for (Object o : Json.arr(root.get("features"))) {
+            Map<String, Object> a = Json.obj(Json.obj(o).get("attributes"));
+            Map<String, Object> g = Json.obj(Json.obj(o).get("geometry"));
+            Object x = g.get("x");
+            Object y = g.get("y");
+            if (!(x instanceof Number) || !(y instanceof Number)) {
+                continue;
+            }
+            Object contained = a.get("PercentContained");
+            if (contained instanceof Number && ((Number) contained).doubleValue() >= 100) {
+                continue;
+            }
+            long touched = Json.lng(a, "ModifiedOnDateTime_dt", 0) / 1000;
+            if (touched > 0 && now - touched > US_STALE) {
+                continue;
+            }
+            double la = ((Number) y).doubleValue();
+            double lo = ((Number) x).doubleValue();
+            double d = E6B.distance(lat, lon, la, lo);
+            if (d > NEAR_NM) {
+                continue;
+            }
+            Object acres = a.get("IncidentSize");
+            String state = Json.str(a, "POOState", "").trim();
+            out.add(new Fire((int) Math.round(d), E6B.compassPoint(E6B.course(lat, lon, la, lo)),
+                    acres instanceof Number ? ((Number) acres).doubleValue() * HA_PER_ACRE : -1,
+                    contained instanceof Number ? Math.round(((Number) contained).doubleValue()) + "% CONTAINED" : "",
+                    state.startsWith("US-") ? state.substring(3) : state));
+        }
+        return out;
+    }
+
+    /** Nearest first. */
+    public static void sort(List<Fire> fires) {
+        Collections.sort(fires, new Comparator<Fire>() {
+            @Override
+            public int compare(Fire x, Fire y) {
+                return Integer.compare(x.nm, y.nm);
+            }
+        });
+    }
+
+    /** The fires within {@link #NEAR_NM} that are not out, nearest first. Throws when the answer is an error. */
     public static List<Fire> parseReported(String json, double lat, double lon) {
         Map<String, Object> root = Json.obj(Json.parse(json));
         if (!root.containsKey("features")) {
@@ -304,8 +375,8 @@ public final class FireMap {
                 continue;
             }
             String stage = Json.str(a, "Stage_of_Control", "").trim().toUpperCase(Locale.US);
-            if (stage.equals("EX")) {
-                continue; // out
+            if (stage.equals("EX") || Json.str(a, "Agency", "").trim().equalsIgnoreCase("conus")) {
+                continue; // out, or a US fire: those come from the US list
             }
             double d = E6B.distance(lat, lon, ((Number) la).doubleValue(), ((Number) lo).doubleValue());
             if (d > NEAR_NM) {
@@ -316,12 +387,7 @@ public final class FireMap {
                     E6B.compassPoint(E6B.course(lat, lon, ((Number) la).doubleValue(), ((Number) lo).doubleValue())),
                     ha instanceof Number ? ((Number) ha).doubleValue() : -1, stage, Json.str(a, "Agency", "").trim()));
         }
-        Collections.sort(out, new Comparator<Fire>() {
-            @Override
-            public int compare(Fire x, Fire y) {
-                return Integer.compare(x.nm, y.nm);
-            }
-        });
+        sort(out);
         return out;
     }
 }

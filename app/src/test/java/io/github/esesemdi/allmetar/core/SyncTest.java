@@ -41,8 +41,9 @@ public class SyncTest {
         final Map<String, String> near = new HashMap<>();
         /** The fire service's hotspot table; null when it is out of order. */
         String hotspots = "FID,lat,lon,rep_date,frp\n";
-        /** The list of fires the agencies report. */
+        /** The lists of fires the Canadian and the US agencies report. */
         String reported = "{\"features\":[]}";
+        String reportedUs = "{\"features\":[]}";
 
         @Override
         public long nowSec() {
@@ -62,6 +63,9 @@ public class SyncTest {
             }
             if (url.contains("/activefires/")) {
                 return reported;
+            }
+            if (url.contains("/WFIGS_Incident_Locations_Current/")) {
+                return reportedUs;
             }
             if (url.contains("hotspots_last24hrs")) {
                 if (hotspots == null) {
@@ -617,9 +621,40 @@ public class SyncTest {
         assertEquals(FireMap.MAX_FIRES, again.fires.size());
         assertEquals("MB", again.fires.get(0).agency);
 
-        f.reported = "{\"error\":{\"code\":400,\"message\":\"Invalid query\"}}";
+        // across the border: one burning 60 NM south, one contained, one forgotten, one prescribed-burn-sized without size
+        long ms = f.now * 1000;
+        f.reportedUs = "{\"features\":["
+                + "{\"attributes\":{\"IncidentSize\":1000,\"PercentContained\":40,\"ModifiedOnDateTime_dt\":" + ms
+                + ",\"POOState\":\"US-ND\"},\"geometry\":{\"x\":-97.24,\"y\":48.91}},"
+                + "{\"attributes\":{\"IncidentSize\":50,\"PercentContained\":100,\"ModifiedOnDateTime_dt\":" + ms
+                + ",\"POOState\":\"US-ND\"},\"geometry\":{\"x\":-97.24,\"y\":48.95}},"
+                + "{\"attributes\":{\"IncidentSize\":50,\"PercentContained\":null,\"ModifiedOnDateTime_dt\":"
+                + (ms - 20L * 86400000L) + ",\"POOState\":\"US-MN\"},\"geometry\":{\"x\":-97.24,\"y\":49.0}},"
+                + "{\"attributes\":{\"IncidentSize\":null,\"PercentContained\":null,\"ModifiedOnDateTime_dt\":" + ms
+                + ",\"POOState\":\"US-MN\"},\"geometry\":{\"x\":-97.24,\"y\":49.86}}]}";
         sync.refreshAll();
-        assertEquals("an error answer changes nothing", 11, store.get("CYWG").fireCount);
+        s = store.get("CYWG");
+        assertEquals(13, s.fireCount);
+        assertEquals("the nearest of both countries first", 3, s.fires.get(0).nm);
+        assertEquals("S", s.fires.get(0).direction);
+        assertEquals("MN", s.fires.get(0).agency);
+        assertTrue(s.fires.get(0).hectares < 0);
+        assertEquals("", s.fires.get(0).stageName());
+        FireMap.Fire nd = null;
+        for (FireMap.Fire x : FireMap.parseReportedUs(f.reportedUs, 49.91, -97.24, f.now)) {
+            if (x.agency.equals("ND")) {
+                nd = x;
+            }
+        }
+        assertNotNull(nd);
+        assertEquals(60, nd.nm);
+        assertEquals("40% CONTAINED", nd.stageName());
+        assertEquals(404.7, nd.hectares, 0.1);
+
+        f.reported = "{\"error\":{\"code\":400,\"message\":\"Invalid query\"}}";
+        f.reportedUs = "{\"error\":{\"code\":400,\"message\":\"Invalid query\"}}";
+        sync.refreshAll();
+        assertEquals("error answers change nothing", 13, store.get("CYWG").fireCount);
         boolean asked = false;
         for (String u : f.urls) {
             asked |= u.contains("/activefires/") && u.contains("geometry=-99.828,48.243,-94.652,51.577");

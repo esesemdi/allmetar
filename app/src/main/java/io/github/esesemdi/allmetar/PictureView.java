@@ -30,6 +30,9 @@ final class PictureView extends View {
     private float aspect = 1.25f;
     private String message = "";
     private Bitmap[] overlays = new Bitmap[0];
+    /** How solid each overlay is drawn, 0 to 255; solid when the list is shorter. */
+    private int[] solidity = new int[0];
+    private final Paint layerPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private Bitmap[] scales = new Bitmap[0];
     /** Name of the place at the centre of a map; null when the picture is not a map. */
     private String centre;
@@ -72,10 +75,14 @@ final class PictureView extends View {
         invalidate();
     }
 
-    /** Pictures drawn over the first one, in this order. Missing ones (null) are skipped. */
-    void setOverlays(Bitmap... layers) {
-        if (!java.util.Arrays.equals(overlays, layers)) {
+    /**
+     * Pictures drawn over the first one, in this order, each as solid as its number says (0 to
+     * 255). Missing ones (null) are skipped.
+     */
+    void setOverlays(Bitmap[] layers, int[] howSolid) {
+        if (!java.util.Arrays.equals(overlays, layers) || !java.util.Arrays.equals(solidity, howSolid)) {
             overlays = layers;
+            solidity = howSolid;
             invalidate();
         }
     }
@@ -151,9 +158,11 @@ final class PictureView extends View {
     private void paint(Canvas canvas, int w, int h) {
         box.set(0, 0, w, h);
         canvas.drawBitmap(bitmap, null, box, picture);
-        for (Bitmap layer : overlays) {
+        for (int i = 0; i < overlays.length; i++) {
+            Bitmap layer = overlays[i];
             if (layer != null && !layer.isRecycled()) {
-                canvas.drawBitmap(layer, null, box, picture);
+                layerPaint.setAlpha(i < solidity.length ? solidity[i] : 255);
+                canvas.drawBitmap(layer, null, box, layerPaint);
             }
         }
         float unit = h / (float) mapSize; // one pixel of the map as it was made

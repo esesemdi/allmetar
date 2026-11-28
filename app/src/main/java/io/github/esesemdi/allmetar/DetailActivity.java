@@ -1379,8 +1379,10 @@ public final class DetailActivity extends Activity {
         });
         final long hour = FireMap.frameTime(frame, now);
         final Imagery.Pic base = FireMap.base(at[0], at[1]);
+        final Imagery.Pic borders = FireMap.borders(at[0], at[1]);
         final Imagery.Pic fires = FireMap.fires(at[0], at[1], now);
         final Imagery.Pic smoke = FireMap.smoke(at[0], at[1], kind, hour);
+        final boolean aloft = FireMap.ALOFT.equals(kind);
         final Imagery.Pic scale = FireMap.legend(kind);
         final Imagery.Pic stars = FireMap.firesLegend();
         final PictureView view = new PictureView(this);
@@ -1391,7 +1393,7 @@ public final class DetailActivity extends Activity {
         LinearLayout.LayoutParams lp = Ui.fill();
         lp.topMargin = Ui.dp(this, 6);
         content.addView(view, lp);
-        final String what = FireMap.ALOFT.equals(kind) ? "SMOKE IN THE WHOLE COLUMN" : "VISIBILITY IN SMOKE AT THE SURFACE";
+        final String what = aloft ? "SMOKE IN THE WHOLE COLUMN" : "VISIBILITY IN SMOKE AT THE SURFACE";
         final TextView under = small("");
         under.setPadding(0, Ui.dp(this, 8), 0, 0);
         final String caption = id + " \u00b7 FIRE AND SMOKE \u00b7 " + kind + " \u00b7 " + Ui.dayHm(hour);
@@ -1412,16 +1414,22 @@ public final class DetailActivity extends Activity {
         Runnable fill = () -> {
             boolean look = tab == GFA;
             Bitmap map = look ? pictures.bitmap(base) : pictures.cached(base);
+            Bitmap lines = look ? pictures.bitmap(borders) : pictures.cached(borders);
             Bitmap spots = look ? pictures.bitmap(fires) : pictures.cached(fires);
             Bitmap plume = look ? pictures.bitmap(smoke) : pictures.cached(smoke);
+            // For an hour it has no column data for, the server sends one flat colour all over.
+            boolean empty = aloft && plume != null && oneColour(plume);
             view.setBitmap(map);
-            view.setOverlays(spots, plume);
+            // smoke a little see-through so that lakes still show; borders and fires on top of it
+            view.setOverlays(new Bitmap[]{empty ? null : plume, lines, spots}, new int[]{205, 255, 255});
             view.setScales(look ? pictures.bitmap(scale) : pictures.cached(scale),
                     look ? pictures.bitmap(stars) : pictures.cached(stars));
             view.setMessage(map != null ? "" : pictures.error(base.key) != null ? "NOT LOADED" : "LOADING\u2026");
             // A map without one of its layers must say so: no smoke drawn is not the same as no smoke.
             StringBuilder missing = new StringBuilder();
-            if (plume == null) {
+            if (empty) {
+                missing.append("! NO SMOKE FORECAST FOR THIS HOUR");
+            } else if (plume == null) {
                 missing.append(pictures.error(smoke.key) != null ? "! SMOKE FORECAST NOT LOADED" : "LOADING THE SMOKE FORECAST\u2026");
             }
             if (spots == null) {
@@ -1434,6 +1442,27 @@ public final class DetailActivity extends Activity {
         };
         fill.run();
         radarAndCharts.add(fill);
+    }
+
+    /** True for a picture that is the same solid colour wherever it is looked at. */
+    private static boolean oneColour(Bitmap b) {
+        int w = b.getWidth();
+        int h = b.getHeight();
+        if (w < 12 || h < 12) {
+            return false;
+        }
+        int first = b.getPixel(w / 2, h / 2);
+        if ((first >>> 24) != 0xFF) {
+            return false;
+        }
+        for (int i = 0; i < 12; i++) {
+            for (int j = 0; j < 12; j++) {
+                if (b.getPixel((int) ((i + 0.5f) * w / 12), (int) ((j + 0.5f) * h / 12)) != first) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static final DateTimeFormatter DAY_HOUR = DateTimeFormatter.ofPattern("dd HH'Z'", Locale.US)
