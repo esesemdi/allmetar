@@ -78,6 +78,29 @@ public final class Decode {
         return out.toArray(new int[0][]);
     }
 
+    private static final Pattern PIREP_MARK = Pattern.compile("/(OV|TM|FLT|FL|TP|SK|WX|TA|WV|TB|IC|RM)(?=$|\\s|\\d|/|UNKN|DURC|DURD)");
+
+    /**
+     * The words of a SIGMET, AIRMET or pilot report. As {@link #wordRanges}, and a pilot report's
+     * field marks (/OV, /TM, /FL, ...) start a word of their own even where the report runs them
+     * into what comes before, as US reports do ("TVF/TM 2031/FL030/TP E145/SK").
+     */
+    public static int[][] areaRanges(String text) {
+        List<int[]> out = new ArrayList<>();
+        for (int[] word : wordRanges(text)) {
+            int from = word[0];
+            Matcher m = PIREP_MARK.matcher(text).region(word[0], word[1]);
+            while (m.find()) {
+                if (m.start() > from) {
+                    out.add(new int[]{from, m.start()});
+                    from = m.start();
+                }
+            }
+            out.add(new int[]{from, word[1]});
+        }
+        return out.toArray(new int[0][]);
+    }
+
     // ================================================================ METAR
 
     private static final Pattern STATION = Pattern.compile("[A-Z][A-Z0-9]{3}");
@@ -780,23 +803,51 @@ public final class Decode {
         return feet(num(digits) * 100);
     }
 
+    private static final Pattern FIELD = Pattern.compile("/(OV|TM|FLT|FL|TP|SK|WX|TA|WV|TB|IC|RM)(.*)");
+
+    /** Words such as LGT-MOD or OCNL-CONS: each part explained, joined by "to". */
+    private static String span(String t) {
+        String[] parts = t.split("-");
+        if (parts.length != 2) {
+            return null;
+        }
+        String a = AREA_WORDS.get(parts[0]);
+        String b = AREA_WORDS.get(parts[1]);
+        return a == null || b == null ? null : a + " to " + b.toLowerCase(Locale.US);
+    }
+
     private static Hit area(String[] w, int i) {
         String raw = w[i];
         // pilot report fields: /OV, /TM, /FL080 ...
-        Matcher m = Pattern.compile("/([A-Z]{2,3})(.*)").matcher(raw);
-        if (m.matches() && PIREP_FIELDS.containsKey(m.group(1))) {
+        Matcher m = FIELD.matcher(raw);
+        if (m.matches()) {
             String meaning = PIREP_FIELDS.get(m.group(1));
-            String rest = m.group(2);
-            if (m.group(1).startsWith("FL") && rest.matches("\\d{3}")) {
-                return one(i, "Altitude of the aircraft: " + level(rest) + ".");
+            String rest = trimPunctuation(m.group(2));
+            if (m.group(1).startsWith("FL")) {
+                if (rest.matches("\\d{3}")) {
+                    return one(i, "Altitude of the aircraft: " + level(rest) + ".");
+                }
+                if (rest.equals("UNKN")) {
+                    return one(i, "Altitude of the aircraft: not given.");
+                }
+                if (rest.equals("DURC") || rest.equals("DURD")) {
+                    return one(i, "Altitude of the aircraft: " + AREA_WORDS.get(rest).toLowerCase(Locale.US) + ".");
+                }
             }
             return one(i, meaning + ".");
         }
         String field = "";
+        int reportAt = -1;
         for (int j = i - 1; j >= 0; j--) {
-            Matcher f = Pattern.compile("/([A-Z]{2,3}).*").matcher(w[j]);
-            if (f.matches() && PIREP_FIELDS.containsKey(f.group(1))) {
+            Matcher f = FIELD.matcher(w[j]);
+            if (f.matches() && field.isEmpty()) {
                 field = f.group(1);
+            }
+        }
+        for (int j = 0; j < w.length; j++) {
+            String x = trimPunctuation(w[j]);
+            if (x.equals("UA") || x.equals("UUA")) {
+                reportAt = j;
                 break;
             }
         }
@@ -811,6 +862,15 @@ public final class Decode {
         if (t.matches("W[SACV][A-Z]{2}\\d{2}")) {
             return one(i, "Bulletin heading: the product and the area it is issued for.");
         }
+        if (reportAt > 0 && i < reportAt && field.isEmpty()) {
+            if (t.matches("\\d{6}")) {
+                return one(i, "Filed on the " + ordinal(num(t.substring(0, 2))) + " at " + t.substring(2, 4) + ":"
+                        + t.substring(4) + " UTC.");
+            }
+            if (t.matches("[A-Z][A-Z0-9]{2,3}")) {
+                return one(i, "The station or office that passed the report on.");
+            }
+        }
         switch (field) {
             case "TM":
                 if (t.matches("\\d{4}")) {
@@ -824,7 +884,7 @@ public final class Decode {
                 }
                 break;
             case "TP":
-                return one(i, "Aircraft type: " + t + ".");
+                return one(i, t.equals("UNKN") ? "Aircraft type not given." : "Aircraft type: " + t + ".");
             case "TA":
                 m = Pattern.compile("(M|-)?(\\d{1,2})").matcher(t);
                 if (m.matches()) {
@@ -838,26 +898,48 @@ public final class Decode {
                 }
                 break;
             case "OV":
-                m = Pattern.compile("([A-Z0-9]{3,4})?(\\d{3})(\\d{3})").matcher(t);
+                m = Pattern.compile("([A-Z][A-Z0-9]{2,3})?(\\d{3})(\\d{3})").matcher(t);
                 if (m.matches()) {
                     return one(i, "Bearing " + m.group(2) + "\u00b0 and " + num(m.group(3)) + " nautical miles from "
                             + (m.group(1) != null ? m.group(1) : "the place named before") + ".");
                 }
-                if (t.matches("[A-Z0-9]{3,4}(-[A-Z0-9]{3,4})*")) {
-                    return one(i, t.contains("-") ? "Along the route between these places." : "Over this place.");
+                if (t.matches("[A-Z0-9]{3,4}(-[A-Z0-9]{3,10})+")) {
+                    return one(i, "Along the route between these places.");
+                }
+                if (t.matches("[A-Z][A-Z0-9]{2,3}")) {
+                    return one(i, "Over this place.");
                 }
                 break;
             case "SK":
-                m = Pattern.compile("(\\d{3})?(SKC|FEW|SCT|BKN|OVC)(\\d{3})?").matcher(t);
+                m = Pattern.compile("(\\d{3})?(SKC|FEW|SCT|BKN|OVC)(\\d{3})?(?:-TOP(\\d{3}|UNKN))?").matcher(t);
                 if (m.matches()) {
                     StringBuilder sb = new StringBuilder(AREA_WORDS.get(m.group(2)));
-                    if (m.group(1) != null) {
-                        sb.append(", base ").append(level(m.group(1)));
+                    // Canada writes the base before the amount and the top after it, the US the base after it
+                    String base = m.group(1) != null ? m.group(1) : m.group(4) != null || m.group(1) == null ? m.group(3) : null;
+                    String top = m.group(1) != null ? m.group(3) : m.group(4);
+                    if (base != null) {
+                        sb.append(", base ").append(level(base));
                     }
-                    if (m.group(3) != null) {
-                        sb.append(", top ").append(level(m.group(3)));
+                    if (top != null && !top.equals("UNKN")) {
+                        sb.append(", top ").append(level(top));
                     }
                     return one(i, sb + ".");
+                }
+                m = Pattern.compile("(?:BASES?(\\d{3}))?-?(?:TOPS?(\\d{3}))?").matcher(t);
+                if (m.matches() && (m.group(1) != null || m.group(2) != null)) {
+                    return one(i, "Cloud" + (m.group(1) != null ? " base " + level(m.group(1)) : "")
+                            + (m.group(1) != null && m.group(2) != null ? "," : "")
+                            + (m.group(2) != null ? " top " + level(m.group(2)) : "") + ".");
+                }
+                if (t.equals("CLR")) {
+                    return one(i, "Sky clear.");
+                }
+                break;
+            case "WX":
+                m = Pattern.compile("FV(\\d{2})(SM)?").matcher(t);
+                if (m.matches()) {
+                    return one(i, num(m.group(1)) == 99 ? "Flight visibility unrestricted."
+                            : "Flight visibility " + num(m.group(1)) + " statute miles.");
                 }
                 break;
             default:
@@ -871,6 +953,22 @@ public final class Decode {
             if (t.matches("\\d{3}")) {
                 return one(i, "At " + level(t) + ".");
             }
+        }
+        if (field.equals("TB")) {
+            switch (t) {
+                case "CONS":
+                    return one(i, "Continuous.");
+                case "INTMT":
+                    return one(i, "Intermittent.");
+                case "BLO":
+                    return one(i, "Below the altitude that follows.");
+                default:
+                    break;
+            }
+        }
+        String both = span(t);
+        if (both != null) {
+            return one(i, both + ".");
         }
         m = Pattern.compile("(\\d{2})(\\d{2})(\\d{2})/(\\d{2})(\\d{2})(\\d{2})").matcher(t);
         if (m.matches()) {
@@ -915,6 +1013,9 @@ public final class Decode {
         if (m.matches() && AREA_WORDS.containsKey(m.group(2))) {
             return one(i, num(m.group(1)) + " nautical miles " + AREA_WORDS.get(m.group(2)).toLowerCase(Locale.US)
                     + " of the place that follows.");
+        }
+        if (field.equals("SK") && t.equals("CLR")) {
+            return one(i, "Sky clear.");
         }
         String word = AREA_WORDS.get(t);
         if (word != null) {

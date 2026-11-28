@@ -66,6 +66,7 @@ import io.github.esesemdi.allmetar.core.Notam;
 import io.github.esesemdi.allmetar.core.Note;
 import io.github.esesemdi.allmetar.core.Obs;
 import io.github.esesemdi.allmetar.core.Runway;
+import io.github.esesemdi.allmetar.core.Sky;
 import io.github.esesemdi.allmetar.core.Station;
 import io.github.esesemdi.allmetar.core.Store;
 import io.github.esesemdi.allmetar.core.Sun;
@@ -128,6 +129,8 @@ public final class DetailActivity extends Activity {
     private boolean historyOpen;
     /** True once the fire and smoke part has been opened. */
     private boolean fireOpen;
+    /** True once the raw reports have been opened. */
+    private boolean reportsOpen;
     private PictureHistory pictureHistory;
     /** Pictures already handed to the history in this visit. */
     private final java.util.Set<String> handedOver = new java.util.HashSet<>();
@@ -441,6 +444,18 @@ public final class DetailActivity extends Activity {
         return t;
     }
 
+    /** Room left above a section, so that the parts of a page stand clearly apart. */
+    private int sectionGap() {
+        return Ui.dp(this, content.getChildCount() == 0 ? 20 : 46);
+    }
+
+    /** The heading of a part of the page. */
+    private TextView section(String title) {
+        TextView t = Ui.heading(this, title);
+        t.setPadding(0, sectionGap(), 0, Ui.dp(this, 10));
+        return add(t);
+    }
+
     private TextView note(String s) {
         TextView t = Ui.text(this, s, 13, Ui.DIM, false);
         t.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
@@ -480,7 +495,8 @@ public final class DetailActivity extends Activity {
     private TextView words(final String text, float sp, int color, final int kind, Taf taf) {
         final TextView t = Ui.text(this, "", sp, color, true);
         t.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
-        final int[][] ranges = Decode.wordRanges(text);
+        // pilot reports run their fields together: those are taken apart so that each can be explained
+        final int[][] ranges = kind == Decode.AREA ? Decode.areaRanges(text) : Decode.wordRanges(text);
         final String[] tokens = new String[ranges.length];
         SpannableString span = new SpannableString(text);
         for (int k = 0; k < ranges.length; k++) {
@@ -676,7 +692,7 @@ public final class DetailActivity extends Activity {
             line("ELEVATION", elev.isEmpty() ? "not set" : elev + " FT", "", false, v -> editElevation(s));
         }
 
-        add(Ui.heading(this, "Frequencies"));
+        section("Frequencies");
         List<Freq> freqs = s.freqs();
         for (final Freq f : freqs) {
             String d = f.desc == null ? "" : f.desc;
@@ -692,7 +708,7 @@ public final class DetailActivity extends Activity {
             button("+ Add frequency", v -> editFreq(s, null));
         }
 
-        add(Ui.heading(this, "Runways"));
+        section("Runways");
         List<Runway> runways = s.runways();
         for (final Runway r : runways) {
             StringBuilder sb = new StringBuilder();
@@ -731,7 +747,7 @@ public final class DetailActivity extends Activity {
         aerodromeCharts(s);
 
         for (final Note n : s.notes) {
-            add(Ui.heading(this, n.header.isEmpty() ? "Note" : n.header));
+            section(n.header.isEmpty() ? "Note" : n.header);
             TextView body = Ui.text(this, n.text, 14, Ui.FG, false);
             body.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
             if (editing) {
@@ -743,7 +759,7 @@ public final class DetailActivity extends Activity {
             add(body);
         }
         if (editing) {
-            add(Ui.heading(this, "Your own fields"));
+            section("Your own fields");
             note("Add anything you want to keep with this aerodrome: circuit, fuel, phone numbers, procedures.");
             button("+ Add field", v -> editNote(s, null));
             if (s.hasEdits()) {
@@ -771,128 +787,161 @@ public final class DetailActivity extends Activity {
     }
 
     /**
-     * What the latest METAR means at this aerodrome: pressure and density altitude, and the wind
-     * on each runway drawn as head (or tail) wind and crosswind.
+     * The current METAR, taken apart: the cloud layers drawn with the ceiling marked, the wind
+     * blowing across the runways, and then in words the pressure and density altitude, the wind
+     * and every other group up to the remarks.
      */
-    private void conditionsNow(Station s) {
+    private void currentMetar(Station s, long now, boolean busy) {
+        section("Current METAR");
         Metar m = s.latestMetar();
         if (m == null) {
+            note(s.metarAt == 0 ? pending(busy) : "No METAR reported for this location or any within 60 NM.");
             return;
+        }
+        small((s.near.isEmpty() ? "" : "NEAREST METAR  \u00b7  " + s.near + "  " + s.nearInfo + "  \u00b7  ")
+                + "OBSERVED " + Ui.dayHm(m.obs));
+        if (now - m.obs > MainActivity.OLD_METAR) {
+            warn("This METAR is " + Ui.age(m.obs, now).toLowerCase(Locale.US) + " old.");
         }
         Obs o = Obs.of(m.raw);
-        double elev = number(s.elevFt());
-        boolean altitudes = !Double.isNaN(elev) && !Double.isNaN(o.altimeter);
-        List<Runway> runways = new ArrayList<>();
-        for (Runway r : s.runways()) {
-            if (!r.closed && (ToolActivity.heading(r.lowEnd) >= 0 || ToolActivity.heading(r.highEnd) >= 0)) {
-                runways.add(r);
-            }
+        Conditions c = null;
+        try {
+            c = Conditions.ofMetar(m.raw);
+        } catch (RuntimeException e) {
+            // drawn without what cannot be read
         }
-        boolean wind = o.windKt >= 0;
-        if (!altitudes && !wind) {
-            return;
+
+        // 1. the sky
+        Sky sky = Sky.of(m.raw);
+        if (!sky.layers.isEmpty()) {
+            boolean low = c != null && c.hasCeiling() && c.ceilingFt < 500;
+            LinearLayout.LayoutParams lp = Ui.fill();
+            lp.topMargin = Ui.dp(this, 14);
+            content.addView(new CloudView(this, sky, low ? ReportStyle.RED : Ui.FG), lp);
         }
+
+        // 2. the wind on the runways
         // whole degrees, as it is shown and as it would be applied by hand
         double variation = Double.isNaN(shownVariation) ? Double.NaN : Math.rint(shownVariation);
-        add(Ui.heading(this, "Now"));
-        StringBuilder from = new StringBuilder("METAR ");
-        if (!s.near.isEmpty()) {
-            from.append(s.near).append("  ").append(s.nearInfo).append("  \u00b7  ");
-        }
-        from.append(Ui.dayHm(m.obs));
-        boolean drawn = wind && o.windKt > 0 && o.windDir >= 0 && !runways.isEmpty();
-        if (drawn) {
-            long v = Double.isNaN(variation) ? 0 : Math.round(Math.abs(variation));
-            from.append("  \u00b7  ").append(Double.isNaN(variation) ? "VARIATION UNKNOWN"
-                    : v == 0 ? "NO VARIATION" : "VARIATION " + v + "\u00b0" + (variation > 0 ? "E" : "W"));
-        }
-        small(from.toString());
-        if (altitudes) {
-            double pa = E6B.pressureAltitude(elev, o.altimeter);
-            line("PRESS ALT", Tools.n(pa, 0) + " FT", "", false, null);
-            if (o.tempC != Conditions.NO_TEMP) {
-                line("DENSITY ALT", Tools.n(E6B.densityAltitude(pa, o.tempC), 0) + " FT", "", false, null);
-            }
-        }
-        if (!wind) {
-            return;
-        }
-        String gust = o.gustKt > o.windKt ? "  GUSTS " + o.gustKt : "";
-        if (o.windKt == 0) {
-            line("WIND", "CALM", "", false, null);
-            return;
-        }
-        if (o.windDir < 0) {
-            line("WIND", "VARIABLE  " + o.windKt + " KT" + gust, "", false, null);
-            return;
-        }
-        line("WIND", String.format(Locale.US, "%03d\u00b0 TRUE  %d KT", o.windDir == 0 ? 360 : o.windDir, o.windKt) + gust,
-                "", false, null);
-        // one drawing per runway, two side by side
-        LinearLayout row = null;
-        int inRow = 0;
-        for (Runway r : runways) {
-            // the end that faces the wind
-            String best = null;
-            double bestHead = 0;
-            double heading = 0;
-            for (String end : new String[]{r.lowEnd, r.highEnd}) {
-                int number = ToolActivity.heading(end);
-                if (number < 0) {
-                    continue;
-                }
-                // runway numbers are magnetic, except those marked T in the far north
-                double trueHeading = end.toUpperCase(Locale.US).endsWith("T") || Double.isNaN(variation) ? number
-                        : E6B.trueFromMagnetic(number, variation);
-                double head = E6B.headwind(trueHeading, o.windDir, o.windKt);
-                if (best == null || head > bestHead) {
-                    best = end;
-                    bestHead = head;
-                    heading = trueHeading;
-                }
-            }
-            if (best == null) {
+        List<RunwayCompass.Strip> strips = new ArrayList<>();
+        for (Runway r : s.runways()) {
+            if (r.closed) {
                 continue;
             }
-            if (row == null || inRow == 2) {
-                row = Ui.row(this);
-                row.setGravity(Gravity.TOP);
-                LinearLayout.LayoutParams lp = Ui.fill();
-                lp.topMargin = Ui.dp(this, 10);
-                content.addView(row, lp);
-                inRow = 0;
+            int low = ToolActivity.heading(r.lowEnd);
+            int high = ToolActivity.heading(r.highEnd);
+            if (low < 0 && high < 0) {
+                continue;
             }
-            row.addView(runwayWind(best, heading, o.windDir, o.windKt, o.gustKt), Ui.weighted());
-            inRow++;
+            String end = low >= 0 ? r.lowEnd : r.highEnd;
+            String other = low >= 0 ? r.highEnd : r.lowEnd;
+            strips.add(new RunwayCompass.Strip(end, other, trueHeading(end, variation)));
         }
-        if (row != null && inRow == 1) {
-            row.addView(new View(this), Ui.weighted()); // keeps a single drawing to half the width
+        boolean blowing = o.windKt > 0 && o.windDir >= 0;
+        if (!strips.isEmpty() || blowing) {
+            LinearLayout.LayoutParams lp = Ui.fill();
+            lp.topMargin = Ui.dp(this, 18);
+            content.addView(new RunwayCompass(this, strips, blowing ? o.windDir : Double.NaN, o.windKt), lp);
+        }
+        if (blowing) {
+            for (RunwayCompass.Strip strip : strips) {
+                // the end that faces the wind
+                String end = strip.first;
+                double heading = strip.heading;
+                if (E6B.headwind(heading, o.windDir, o.windKt) < 0 && ToolActivity.heading(strip.second) >= 0) {
+                    end = strip.second;
+                    heading = E6B.norm(heading + 180);
+                }
+                runwayWind(end, heading, o.windDir, o.windKt, "");
+                if (o.gustKt > o.windKt) {
+                    runwayWind("", heading, o.windDir, o.gustKt, " IN GUSTS");
+                }
+            }
+            if (!strips.isEmpty()) {
+                long v = Double.isNaN(variation) ? 0 : Math.round(Math.abs(variation));
+                small(Double.isNaN(variation) ? "VARIATION UNKNOWN: RUNWAY NUMBERS TAKEN AS TRUE"
+                        : v == 0 ? "NO VARIATION" : "VARIATION " + v + "\u00b0" + (variation > 0 ? "E" : "W"))
+                        .setPadding(0, Ui.dp(this, 6), 0, 0);
+            }
+        }
+
+        // 3. in words: the altitudes worked out from it, the wind, and every other group before the remarks
+        View gap = new View(this);
+        content.addView(gap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 14)));
+        double elev = number(s.elevFt());
+        if (!Double.isNaN(elev) && !Double.isNaN(o.altimeter)) {
+            double pa = E6B.pressureAltitude(elev, o.altimeter);
+            meaning("PRESS ALT", Tools.n(pa, 0) + " ft");
+            if (o.tempC != Conditions.NO_TEMP) {
+                meaning("DENSITY ALT", Tools.n(E6B.densityAltitude(pa, o.tempC), 0) + " ft");
+            }
+        }
+        int[][] ranges = Decode.wordRanges(m.raw);
+        String[] words = new String[ranges.length];
+        for (int i = 0; i < words.length; i++) {
+            words[i] = m.raw.substring(ranges[i][0], ranges[i][1]);
+        }
+        int start = 0;
+        for (int i = 0; i < words.length; i++) {
+            if (words[i].matches("\\d{6}Z")) {
+                start = i + 1;
+                break;
+            }
+        }
+        int wind = c == null ? -1 : c.windWord;
+        if (wind >= start) {
+            explained(words, wind);
+        }
+        int done = start - 1;
+        for (int i = start; i < words.length; i++) {
+            if (words[i].equals("RMK")) {
+                break;
+            }
+            if (i == wind || i <= done) {
+                continue;
+            }
+            done = Math.max(done, explained(words, i));
         }
     }
 
-    /** The drawing of the wind on one runway with its numbers underneath. */
-    private View runwayWind(String end, double heading, double windFrom, int windKt, int gustKt) {
-        LinearLayout box = Ui.column(this);
-        box.setPadding(0, 0, Ui.dp(this, 8), 0);
-        box.addView(Ui.text(this, "RWY " + end, 13, Ui.FG, true), Ui.fill());
-        box.addView(new WindDial(this, E6B.norm(windFrom - heading), end), Ui.fill());
-        long head = Math.round(E6B.headwind(heading, windFrom, windKt));
-        double cross = E6B.crosswind(heading, windFrom, windKt);
-        long x = Math.round(Math.abs(cross));
-        box.addView(Ui.text(this, (head >= 0 ? "HEAD " : "TAIL ") + Math.abs(head) + " KT", 13, Ui.FG, true), Ui.fill());
-        TextView across = Ui.text(this, "CROSS " + x + " KT" + (x == 0 ? "" : cross > 0 ? " FROM RIGHT" : " FROM LEFT"),
-                13, Ui.FG, true);
-        across.setPadding(0, Ui.dp(this, 2), 0, 0);
-        box.addView(across, Ui.fill());
-        if (gustKt > windKt) {
-            long gustHead = Math.round(E6B.headwind(heading, windFrom, gustKt));
-            long gustCross = Math.round(Math.abs(E6B.crosswind(heading, windFrom, gustKt)));
-            TextView gusts = Ui.text(this, "GUSTS  " + (gustHead >= 0 ? "HEAD " : "TAIL ") + Math.abs(gustHead)
-                    + "  CROSS " + gustCross, 12, Ui.DIM, false);
-            gusts.setPadding(0, Ui.dp(this, 3), 0, 0);
-            box.addView(gusts, Ui.fill());
+    /** One group of the METAR with what it says; returns the last word the explanation covers. */
+    private int explained(String[] words, int index) {
+        Decode.Hit hit = Decode.decode(Decode.METAR, words, index);
+        int from = hit == null ? index : hit.from;
+        int to = hit == null ? index : hit.to;
+        StringBuilder group = new StringBuilder();
+        for (int k = from; k <= to; k++) {
+            group.append(k > from ? " " : "").append(words[k]);
         }
-        return box;
+        meaning(group.toString(), hit == null ? "\u2013" : hit.text);
+        return to;
+    }
+
+    /** A line of the decoded METAR: the group as it is written, and what it means. */
+    private void meaning(String group, String text) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.TOP);
+        row.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
+        row.addView(Ui.text(this, group, 13, Ui.FG, true),
+                new LinearLayout.LayoutParams(Ui.dp(this, 116), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(Ui.text(this, text, 14, Ui.FG, false), Ui.weighted());
+        content.addView(row, Ui.fill());
+    }
+
+    /** Runway numbers are magnetic, except those marked T in the far north. */
+    private static double trueHeading(String end, double variation) {
+        int number = ToolActivity.heading(end);
+        return end.toUpperCase(Locale.US).endsWith("T") || Double.isNaN(variation) ? number
+                : E6B.norm(E6B.trueFromMagnetic(number, variation));
+    }
+
+    private void runwayWind(String end, double heading, double windFrom, double speed, String suffix) {
+        long head = Math.round(E6B.headwind(heading, windFrom, speed));
+        double cross = E6B.crosswind(heading, windFrom, speed);
+        long x = Math.round(Math.abs(cross));
+        String side = !suffix.isEmpty() ? suffix : x == 0 ? "" : cross > 0 ? " FROM RIGHT" : " FROM LEFT";
+        line(end.isEmpty() ? "" : "RWY " + end, (head >= 0 ? "HEAD " : "TAIL ") + Math.abs(head) + " KT",
+                "CROSS " + x + " KT" + side, false, null);
     }
 
     /** The day at the aerodrome as a bar, with sunrise and sunset above it and civil twilight below. */
@@ -902,7 +951,7 @@ public final class DetailActivity extends Activity {
             return;
         }
         Sun sun = Sun.of(at[0], at[1], now);
-        add(Ui.heading(this, "Daylight"));
+        section("Daylight");
         // the bar runs from one solar midnight to the next, so that the day sits in its middle
         long noon = sun.sunrise != 0 && sun.sunset != 0 ? (sun.sunrise + sun.sunset) / 2
                 : sun.dawn != 0 && sun.dusk != 0 ? (sun.dawn + sun.dusk) / 2
@@ -1178,7 +1227,7 @@ public final class DetailActivity extends Activity {
     private void notams(Station s, long now, boolean busy) {
         String country = s.country();
         if (!"CA".equals(country)) {
-            add(Ui.heading(this, "NOTAMs"));
+            section("NOTAMs");
             if ("US".equals(country)) {
                 note("US NOTAMs can't be shown in the app: the FAA does not offer an open NOTAM feed. "
                         + "Look up " + s.id + " on the FAA NOTAM Search site.");
@@ -1195,7 +1244,7 @@ public final class DetailActivity extends Activity {
                 atAerodrome++;
             }
         }
-        add(Ui.heading(this, s.notamAt > 0 ? "NOTAMs · " + s.notams.size() : "NOTAMs"));
+        section(s.notamAt > 0 ? "NOTAMs · " + s.notams.size() : "NOTAMs");
         if (s.notamError != null) {
             TextView w = warn("NOTAM update failed: " + s.notamError
                     + (s.notamAt > 0 ? ". Showing NOTAMs as of " + Ui.dayHm(s.notamAt) + "." : "."));
@@ -1278,14 +1327,21 @@ public final class DetailActivity extends Activity {
      * it over and draws the page again.
      */
     private boolean fold(String title, boolean open, final Runnable turn) {
+        return fold(title, title, open, turn);
+    }
+
+    /** @param name what the fold is called for the screen reader, when the title carries more than its name */
+    private boolean fold(String title, String name, boolean open, final Runnable turn) {
         LinearLayout fold = Ui.row(this);
-        fold.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        fold.setPadding(0, sectionGap() - Ui.dp(this, 16), 0, Ui.dp(this, 4));
         Ui.ripple(fold);
-        fold.addView(Ui.heading(this, title), Ui.weighted());
+        TextView heading = Ui.heading(this, title);
+        heading.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 10));
+        fold.addView(heading, Ui.weighted());
         TextView sign = Ui.text(this, open ? "\u2212" : "+", 20, Ui.DIM, false);
-        sign.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 4), 0);
+        sign.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 4), 0);
         fold.addView(sign, Ui.wrap());
-        fold.setContentDescription((open ? "Close " : "Open ") + title.toLowerCase(Locale.US));
+        fold.setContentDescription((open ? "Close " : "Open ") + name.toLowerCase(Locale.US));
         fold.setOnClickListener(v -> {
             turn.run();
             relay(WX);
@@ -1311,7 +1367,7 @@ public final class DetailActivity extends Activity {
             warn("Weather update failed: " + s.wxError
                     + (s.metarAt > 0 ? ". Showing data as of " + Ui.dayHm(s.metarAt) + "." : "."));
         }
-        add(Ui.heading(this, "TAF"));
+        section("TAF");
         Taf cur = s.latestTaf();
         if (cur == null) {
             note(s.tafAt == 0 ? pending(busy) : "No TAF issued for this aerodrome or any within 100 NM.");
@@ -1325,32 +1381,39 @@ public final class DetailActivity extends Activity {
             words(TafFormat.lines(cur.raw), 13, Ui.FG, Decode.TAF, cur);
         }
 
-        conditionsNow(s);
+        currentMetar(s, now, busy);
 
-        add(Ui.heading(this, "Latest"));
+        // the raw reports: METARs with the SIGMETs, AIRMETs and pilot reports among them, newest first
         List<Report> feed = new ArrayList<>();
         for (Metar m : History.latest(s.metars, 5)) {
             feed.add(new Report(m.obs, m, null));
         }
         List<Report> past = new ArrayList<>();
+        int sigmets = 0;
+        int airmets = 0;
         for (Area.Item item : s.area) {
-            (current(s, item, now) ? feed : past).add(new Report(item.time, null, item));
+            boolean active = current(s, item, now);
+            (active ? feed : past).add(new Report(item.time, null, item));
+            if (active && item.kind.equals(Area.SIGMET)) {
+                sigmets++;
+            } else if (active && item.kind.equals(Area.AIRMET)) {
+                airmets++;
+            }
         }
         newestFirst(feed);
-        Metar newest = s.latestMetar();
-        if (newest == null) {
-            note(s.metarAt == 0 ? pending(busy) : "No METARs reported for this location or any within 60 NM.");
-        } else if (!s.near.isEmpty()) {
-            small("NEAREST METAR  \u00b7  " + s.near + "  " + s.nearInfo);
-        }
-        for (int i = 0; i < feed.size(); i++) {
-            if (i > 0) {
-                content.addView(Ui.divider(this));
+        // a warning in force is named on the fold, so that it is not missed while this is closed
+        String title = "Reports" + (sigmets > 0 ? "  \u00b7  " + sigmets + " SIGMET" : "")
+                + (airmets > 0 ? "  \u00b7  " + airmets + " AIRMET" : "");
+        if (fold(title, "reports", reportsOpen, () -> reportsOpen = !reportsOpen)) {
+            if (feed.isEmpty()) {
+                note(s.metarAt == 0 ? pending(busy) : "No reports.");
             }
-            report(feed.get(i), 13);
-        }
-        if (newest != null && now - newest.obs > MainActivity.OLD_METAR) {
-            warn("Newest METAR is " + Ui.age(newest.obs, now).toLowerCase(Locale.US) + " old.");
+            for (int i = 0; i < feed.size(); i++) {
+                if (i > 0) {
+                    content.addView(Ui.divider(this));
+                }
+                report(feed.get(i), 13);
+            }
         }
         if (s.areaError != null) {
             warn("SIGMETs, AIRMETs and pilot reports not updated: " + s.areaError
@@ -1362,7 +1425,7 @@ public final class DetailActivity extends Activity {
 
         // a clear break between what is current and what is past
         View gap = Ui.divider(this);
-        ((LinearLayout.LayoutParams) gap.getLayoutParams()).topMargin = Ui.dp(this, 40);
+        ((LinearLayout.LayoutParams) gap.getLayoutParams()).topMargin = Ui.dp(this, 36);
         content.addView(gap);
         if (!fold("History", historyOpen, () -> historyOpen = !historyOpen)) {
             return;
@@ -1416,14 +1479,7 @@ public final class DetailActivity extends Activity {
             });
             content.addView(row, Ui.fill());
         } else if (r.item != null) {
-            Area.Item item = r.item;
-            String when = item.validTo > 0 ? Ui.dayHm(item.time) + " TO " + Ui.dayHm(item.validTo) : Ui.dayHm(item.time);
-            TextView tag = small(item.kind + "  \u00b7  " + when);
-            tag.setPadding(0, pad, 0, 0);
-            if (compact) {
-                tag.setTextColor(DATE);
-            }
-            words(item.raw, sp, Ui.FG, Decode.AREA, null).setPadding(0, Ui.dp(this, 3), 0, pad);
+            words(r.item.raw, sp, Ui.FG, Decode.AREA, null).setPadding(0, pad, 0, pad);
         } else if (r.metar != null) {
             words(r.metar.raw, sp, Ui.FG, Decode.METAR, null).setPadding(0, pad, 0, pad);
         } else {
@@ -1592,7 +1648,7 @@ public final class DetailActivity extends Activity {
 
     /** The forecast winds and temperatures aloft for the nearest place that has them. */
     private void upperWinds(Station s, long now, boolean busy) {
-        add(Ui.heading(this, "Upper winds"));
+        section("Upper winds");
         if (!"CA".equals(s.country())) {
             note("Not available for US aerodromes.");
             return;
@@ -1635,7 +1691,7 @@ public final class DetailActivity extends Activity {
 
     private void pictureSection(Station s, Pictures.Index ix, final String section, final String title, long now) {
         final boolean radar = section.equals(Imagery.RADAR);
-        add(Ui.heading(this, title));
+        section(title);
         if (Imagery.kinds(ix.pics, section).isEmpty()) {
             if (ix.busy || ix.at == 0 && ix.error == null) {
                 note("Loading…");
@@ -1743,7 +1799,7 @@ public final class DetailActivity extends Activity {
         boolean importing = Charts.progress() != null;
         for (final Charts.Chart chart : list) {
             final String title = chart.title.isEmpty() ? "Chart" : chart.title;
-            add(Ui.heading(this, title));
+            section(title);
             // The same view is put back on every redraw: it still holds its picture, so a refresh
             // (which redraws the page twice) no longer blanks the charts while they are read again.
             PictureView kept = chartViews.get(chart.file.getPath());
@@ -1802,7 +1858,7 @@ public final class DetailActivity extends Activity {
             return;
         }
         if (!Charts.installed(this)) {
-            add(Ui.heading(this, "Charts"));
+            section("Charts");
             button("Import CFS charts", v -> pickChartPack()).setContentDescription("Import CFS charts");
         } else if (editing) {
             button("Replace CFS charts", v -> pickChartPack());

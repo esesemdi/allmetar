@@ -23,8 +23,8 @@ Long-press the widget to change its location later.
 | --- | --- | --- |
 | List | Current METAR and flight category of each saved location | aviationweather.gov |
 | Weather | Current TAF | aviationweather.gov |
-| Weather | Now: pressure and density altitude, and the wind on each runway drawn as head or tail wind and crosswind | worked out from the latest METAR |
-| Weather | The 5 latest METARs with the SIGMETs, AIRMETs and pilot reports within 100 NM, newest first | aviationweather.gov, NAV CANADA CFPS |
+| Weather | Current METAR taken apart: the cloud layers drawn with the ceiling marked, the runways in a compass with the wind blowing across them and the head and crosswind on each, then pressure altitude, density altitude and every group up to the remarks in words | worked out from the latest METAR |
+| Weather, folded away | Reports: the 5 latest METARs with the SIGMETs, AIRMETs and pilot reports within 100 NM among them, newest first. A SIGMET or AIRMET in force is named on the fold. | aviationweather.gov, NAV CANADA CFPS |
 | Weather | Radar still and graphic area forecast (Canada) | NAV CANADA CFPS |
 | Weather | Radar still and regional forecast charts (contiguous US) | weather.gov, aviationweather.gov |
 | Weather | Upper winds and temperatures (Canada) | NAV CANADA CFPS |

@@ -388,4 +388,58 @@ public class DecodeTest {
         assertEquals("Thunderstorms.", area(us, "TS"));
         assertTrue(area(us, "FL380.").contains("38,000 ft"));
     }
+
+    /** Splits a report the way the screen does and explains the word that reads {@code word}. */
+    private static String areaSplit(String text, String word) {
+        int[][] ranges = Decode.areaRanges(text);
+        String[] w = new String[ranges.length];
+        for (int i = 0; i < w.length; i++) {
+            w[i] = text.substring(ranges[i][0], ranges[i][1]);
+        }
+        for (int i = 0; i < w.length; i++) {
+            if (w[i].equals(word)) {
+                Decode.Hit h = Decode.decode(Decode.AREA, w, i);
+                return h == null ? null : h.text;
+            }
+        }
+        throw new AssertionError("no word " + word + " in " + java.util.Arrays.toString(w));
+    }
+
+    @Test
+    public void usPilotReportsRunTheirFieldsTogether() {
+        String p = "TVF UA /OV TVF/TM 2031/FL030/TP E145/SK BASE037-TOP070/TA M08/IC\nLGT-MOD CLR";
+        int[][] ranges = Decode.areaRanges(p);
+        StringBuilder words = new StringBuilder();
+        for (int[] r : ranges) {
+            words.append(p, r[0], r[1]).append('|');
+        }
+        assertEquals("TVF|UA|/OV|TVF|/TM|2031|/FL030|/TP|E145|/SK|BASE037-TOP070|/TA|M08|/IC|LGT-MOD|CLR|", words.toString());
+        assertEquals("The station or office that passed the report on.", area("TVF UA /OV TVF", "TVF"));
+        assertEquals("Over this place.", area("FAR UA /OV TVF", "TVF"));
+        assertEquals("Observed at 20:31 UTC.", areaSplit(p, "2031"));
+        assertEquals("Altitude of the aircraft: 3,000 ft.", areaSplit(p, "/FL030"));
+        assertEquals("Aircraft type: E145.", areaSplit(p, "E145"));
+        assertEquals("Cloud base 3,700 ft, top 7,000 ft.", areaSplit(p, "BASE037-TOP070"));
+        assertTrue(areaSplit(p, "M08").contains("8"));
+        assertEquals("Light to moderate.", areaSplit(p, "LGT-MOD"));
+        assertEquals("Clear ice: smooth and glassy.", areaSplit(p, "CLR"));
+
+        String q = "FAR UA /OV KFAR290010/TM 1837/FLUNKN/TP C208/SK OVC035-TOP045/WX FV03SM -SN/TB NEG/RM DURC";
+        assertEquals("Bearing 290\u00b0 and 10 nautical miles from KFAR.", areaSplit(q, "KFAR290010"));
+        assertEquals("Altitude of the aircraft: not given.", areaSplit(q, "/FLUNKN"));
+        assertEquals("Overcast, base 3,500 ft, top 4,500 ft.", areaSplit(q, "OVC035-TOP045"));
+        assertEquals("Flight visibility 3 statute miles.", areaSplit(q, "FV03SM"));
+        assertTrue(areaSplit(q, "-SN").toLowerCase().contains("snow"));
+        assertEquals("None met.", areaSplit(q, "NEG"));
+        assertEquals("During the climb.", areaSplit(q, "DURC"));
+        // the Canadian layout, with spaces, reads as before
+        String c = "UACN10 CYXU 032133 YZ UA /OV CYXU 090010 /TM 2120 /FL080 /TP PA31 /SK 020BKN040 110OVC /TA -12";
+        assertEquals("Broken cloud, base 2,000 ft, top 4,000 ft.", areaSplit(c, "020BKN040"));
+        assertEquals("Overcast, base 11,000 ft.", areaSplit(c, "110OVC"));
+        assertEquals("Altitude of the aircraft: 8,000 ft.", areaSplit(c, "/FL080"));
+        // a SIGMET's slashes are left alone
+        assertEquals(1, Decode.areaRanges("FL280/380").length);
+        assertEquals(1, Decode.areaRanges("281725/282125").length);
+        assertEquals(1, Decode.areaRanges("W09830/25").length);
+    }
 }

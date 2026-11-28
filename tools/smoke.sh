@@ -303,7 +303,7 @@ sleep 2
 shot decode-notam-qualifier
 tap text AERODROME; sleep 1
 
-# --- WEATHER: TAF on top, the wind on the runways, METARs and area reports newest first
+# --- WEATHER: TAF on top, then the current METAR taken apart, then the raw reports folded away
 swipe_left
 sleep 4
 shot swiped-to-weather
@@ -311,21 +311,45 @@ press_in text '/TAF (AMD |COR )?CYWG[\s\S]*' 120 137
 sleep 2
 shot decode-taf-change-group
 tap text WEATHER; sleep 1
-if scroll_to content-desc "~Wind on runway"; then
-  adb shell input swipe 540 1700 540 1300 300; sleep 1
-  shot cywg-wind-on-runways
+if scroll_to content-desc "~Cloud cover"; then
+  adb shell input swipe 540 1700 540 1500 300; sleep 1
+  shot cywg-cloud-cover
 else
-  echo "NO RUNWAY WIND DRAWING" | tee -a "$OUT/problems.txt"
+  echo "NO CLOUD COVER DRAWING" | tee -a "$OUT/problems.txt"
 fi
-if scroll_to text '/(METAR |SPECI )?CYWG \d{6}Z .*' TextView; then
-  adb shell input swipe 540 1700 540 1300 300; sleep 1
-  shot cywg-latest
-  press_in text '/(METAR |SPECI )?CYWG \d{6}Z .*' 330 46
-  sleep 2
-  shot decode-metar-wind
-  tap text WEATHER; sleep 1
+if scroll_to content-desc "Wind on the runways"; then
+  adb shell input swipe 540 1700 540 1000 300; sleep 1
+  shot cywg-runway-compass-a
+  sleep 0.4
+  shot cywg-runway-compass-b
+  adb shell input swipe 540 1700 540 900 300; sleep 1
+  shot cywg-metar-in-words
 else
-  echo "NO METAR LINE ON THE WEATHER PAGE" | tee -a "$OUT/problems.txt"
+  echo "NO RUNWAY COMPASS" | tee -a "$OUT/problems.txt"
+fi
+if scroll_to content-desc "Open reports"; then
+  shot cywg-reports-closed
+  tap content-desc "Open reports"; sleep 2
+  adb shell input swipe 540 1700 540 1100 300; sleep 1
+  shot cywg-reports-open
+  if find_xy text '/(METAR |SPECI )?CYWG \d{6}Z .*' TextView > /dev/null; then
+    press_in text '/(METAR |SPECI )?CYWG \d{6}Z .*' 330 46
+    sleep 2
+    shot decode-metar-wind
+    tap text WEATHER; sleep 1
+  else
+    echo "NO METAR LINE AMONG THE REPORTS" | tee -a "$OUT/problems.txt"
+  fi
+  if find_xy text '/[\s\S]* UU?A /OV[\s\S]*' TextView > /dev/null; then
+    press_in text '/[\s\S]* UU?A /OV[\s\S]*' 560 46
+    sleep 2
+    shot decode-pirep
+    tap text WEATHER; sleep 1
+  else
+    echo "no pilot report near CYWG at the moment" | tee -a "$OUT/notes.txt"
+  fi
+else
+  echo "NO REPORTS FOLD" | tee -a "$OUT/problems.txt"
 fi
 
 # --- radar, charts and upper winds follow the reports
@@ -436,6 +460,19 @@ sleep 6
 shot kgfk-weather
 adb shell input swipe 540 1800 540 700 400; sleep 1
 shot kgfk-weather-2
+adb shell input swipe 540 1800 540 700 400; sleep 1
+shot kgfk-weather-3
+if scroll_to content-desc "Open reports"; then
+  tap content-desc "Open reports"; sleep 2
+  adb shell input swipe 540 1700 540 1000 300; sleep 1
+  shot kgfk-reports
+  if find_xy text '/[\s\S]* UU?A /OV[\s\S]*' TextView > /dev/null; then
+    press_in text '/[\s\S]* UU?A /OV[\s\S]*' 300 46
+    sleep 2
+    shot kgfk-decode-pirep
+    tap text WEATHER; sleep 1
+  fi
+fi
 if scroll_to content-desc "GFA"; then
   adb shell input swipe 540 1700 540 1000 300; sleep 8
   shot kgfk-gfa

@@ -191,4 +191,36 @@ public class ToolsTest {
         assertEquals(Conditions.NO_TEMP, o.tempC);
         assertTrue(Double.isNaN(Obs.of(null).altimeter));
     }
+
+    @Test
+    public void cloudLayersAreReadLowestFirstWithTheCeilingMarked() {
+        Sky sky = Sky.of("CYWG 282100Z 32019G26KT 15SM -SN OVC054 FEW009 BKN020CB M01/M05 A2959 RMK SC6SC2 SLP032");
+        assertEquals(3, sky.layers.size());
+        assertEquals("FEW", sky.layers.get(0).cover);
+        assertEquals(900, sky.layers.get(0).baseFt);
+        assertEquals(2, sky.layers.get(0).oktas());
+        assertTrue(!sky.layers.get(0).ceiling);
+        assertEquals("BKN", sky.layers.get(1).cover);
+        assertEquals("CB", sky.layers.get(1).type);
+        assertTrue("the lowest broken or overcast layer is the ceiling", sky.layers.get(1).ceiling);
+        assertEquals(6, sky.layers.get(1).oktas());
+        assertTrue(!sky.layers.get(2).ceiling);
+        assertEquals(2000, sky.ceiling().baseFt);
+        assertTrue(sky.reported && !sky.clear);
+
+        Sky fog = Sky.of("CYWG 251500Z 19013KT 1/2SM FZFG VV001 M03/M04 A3042");
+        assertEquals(1, fog.layers.size());
+        assertEquals("VV", fog.layers.get(0).cover);
+        assertEquals(8, fog.layers.get(0).oktas());
+        assertTrue(fog.layers.get(0).ceiling);
+        assertEquals(100, fog.ceiling().baseFt);
+
+        Sky clear = Sky.of("CYWG 270000Z 17012KT 15SM SKC 01/M01 A2998");
+        assertTrue(clear.clear && clear.reported && clear.layers.isEmpty());
+        assertNull(clear.ceiling());
+        Sky few = Sky.of("KGFK 281853Z 31016G22KT 10SM FEW020 SCT250 04/01 A2956");
+        assertNull("few and scattered make no ceiling", few.ceiling());
+        assertTrue(!Sky.of("CYWG 270000Z 17012KT 15SM 01/M01 A2998").reported);
+        assertTrue(!Sky.of(null).reported);
+    }
 }
