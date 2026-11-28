@@ -1,0 +1,80 @@
+6205:  JOB #u0a209/1: 766fff9 io.github.esesemdi.allmetar/.UpdateJobService
+6206:    u0a209 tag=*job*/io.github.esesemdi.allmetar/.UpdateJobService
+6207-    Source: uid=u0a209 user=0 pkg=io.github.esesemdi.allmetar
+6208-    JobInfo:
+6209:      Service: io.github.esesemdi.allmetar/.UpdateJobService
+6210-      PERSISTED
+6211-      Priority: 300 [DEFAULT]
+6212-      Requires: charging=false batteryNotLow=false deviceIdle=false
+6213-      Network type: NetworkRequest [ NONE id=0, [ Capabilities: INTERNET&TRUSTED&VALIDATED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 UnderlyingNetworks: Null] ]
+6214-      Minimum latency: +58m16s430ms
+6215-      Max execution delay: +1h18m16s430ms
+6216-      Backoff: policy=1 initial=+30s0ms
+6217-      Has early constraint
+6218-      Has late constraint
+6219-    Required constraints: TIMING_DELAY DEADLINE CONNECTIVITY FLEXIBILITY [0xd0200000]
+6220-    Dynamic constraints:
+6221-    Satisfied constraints: CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED WITHIN_QUOTA [0x13600000]
+6222-    Unsatisfied constraints: TIMING_DELAY DEADLINE [0xc0000000]
+6223-    Num Required Flexible constraints: 0
+6224-    Num Dropped Flexible constraints: 0
+6225-    Constraint history:
+6226-      -10m46s856ms = FLEXIBILITY [0x200000]
+6227-      -10m46s856ms = CONNECTIVITY FLEXIBILITY [0x10200000]
+6228-      -10m46s856ms = CONNECTIVITY FLEXIBILITY BACKGROUND_NOT_RESTRICTED [0x10600000]
+6229-      -10m46s856ms = CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED [0x12600000]
+6230-      -10m46s856ms = CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED WITHIN_QUOTA [0x13600000]
+6231-    Uid: active
+6232-    Tracking: CONNECTIVITY TIME QUOTA
+6233-    Implicit constraints:
+6234-      readyNotDozing: true
+--
+6519:    JobStatus{766fff9 #u0a209/1 io.github.esesemdi.allmetar/.UpdateJobService u=0 s=10209 TIME=+47m29s552ms:+1h7m29s552ms NET PERSISTED satisfied:0x13600000 unsatisfied:0x80000000}: 25442607
+6520-    JobStatus{7e13f31 #u0a135/1573857707 com.google.android.apps.messaging/com.google.android.libraries.internal.growth.growthkit.internal.jobs.impl.GrowthKitJobService u=0 s=10135 TIME=+23h53m13s824ms:+1d23h53m13s824ms NET PERIODIC satisfied:0x13600000 unsatisfied:0x80000000}: 130186879
+6521-    JobStatus{2b534fe #u0a137/310487677 com.google.android.as/com.google.android.apps.miphone.aiai.echo.scheduler.EchoJobService u=0 s=10137 TIME=+5h43m58s767ms:+11h43m58s767ms PERIODIC satisfied:0x3600000 unsatisfied:0x80000000}: 43891822
+6522-    JobStatus{5b0f410 androidx.work.systemjobscheduler:u0a144/5 @androidx.work.systemjobscheduler@com.google.android.googlequicksearchbox/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10144 TIME=+1d23h44m13s65ms:none CHARGING satisfied:0x3600003 unsatisfied:0x80000000}: 196846120
+6523-    JobStatus{8fb760a #u0a187/27 com.google.android.ext.services/android.ext.services.common.AdServicesAppsearchDeleteJob u=0 s=10187 TIME=+6d15h20m17s232ms:+6d23h44m17s232ms NET PERIODIC PERSISTED satisfied:0x13600000 unsatisfied:0x80000000}: 596210287
+6524-    JobStatus{c68c8e7 #u0a140/1981 com.google.android.settings.intelligence/.modules.routines.impl.ComputeNewInferencesJobService u=0 s=10140 TIME=+23h44m12s842ms:+1d23h44m12s842ms PERIODIC PERSISTED satisfied:0x3600000 unsatisfied:0x80000000}: 129645897
+6525-    JobStatus{9a16401 NotificationBitmapJob:1000/290381858 @NotificationBitmapJob@android/com.android.server.notification.NotificationBitmapJobService u=0 s=1000 TIME=+3h37m29s549ms:none IDLE satisfied:0x3600000 unsatisfied:0x80000004}: 35822604
+6526-    JobStatus{d149ff9 VirtualizationSystemService:1000/1 @VirtualizationSystemService@android/com.android.system.virtualmachine.SecretkeeperJobService u=0 s=1000 TIME=-16m4s464ms:+23h43m55s536ms CHARGING IDLE PERIODIC satisfied:0x83600003 unsatisfied:0x4}: 43228591
+6527-    JobStatus{df5d02d #u0a131/412882778 com.google.android.as.oss/com.google.android.apps.miphone.astrea.networkusage.db.impl.NetworkUsageLogTtlService u=0 s=10131 TIME=-15m59s571ms:+23h44m0s429ms CHARGING IDLE PERIODIC satisfied:0x83600003 unsatisfied:0x4}: 43233484
+6528-    JobStatus{36724d4 #u0a137/3 com.google.android.as/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10137 TIME=+23h44m0s477ms:none satisfied:0x3600000 unsatisfied:0x80000000}: 108693532
+6529-    JobStatus{a2fafcb androidx.work.systemjobscheduler:u0a144/30 @androidx.work.systemjobscheduler@com.google.android.googlequicksearchbox/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10144 TIME=+23h44m16s737ms:none NET satisfied:0x13600000 unsatisfied:0x80000000}: 111409792
+6530-    JobStatus{e87e26c #u0a129/6 com.google.android.apps.safetyhub/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10129 TIME=+2d23h45m14s664ms:none CHARGING satisfied:0x3600003 unsatisfied:0x80000000}: 281987719
+6531-    JobStatus{7a3d3b8 SettingsProviderJobsNamespace:1000/1 @SettingsProviderJobsNamespace@com.android.providers.settings/.WriteFallbackSettingsFilesJobService u=0 s=1000 TIME=+23h43m52s281ms:+1d23h43m52s281ms CHARGING PERIODIC PERSISTED satisfied:0x3600003 unsatisfied:0x80000000}: 129625336
+6532-    JobStatus{8abc625 #1000/52417896 android/com.android.server.backup.KeyValueBackupJob u=0 s=1000 TIME=+3h45m40s422ms:+23h43m56s948ms NET CHARGING satisfied:0x13600003 unsatisfied:0x80000000}: 50481740
+6533-    JobStatus{aa6c9d5 #u0a143/2 com.google.android.gms/.backup.component.MmsBackupSchedulerService u=0 s=10143 TIME=+23h44m28s738ms:none NET CHARGING IDLE satisfied:0x13600003 unsatisfied:0x80000004}: 108061793
+6534-    JobStatus{50bc7be #u0a144/2000007999 com.google.android.googlequicksearchbox/com.google.android.libraries.notifications.entrypoints.scheduled.ScheduledTaskService u=0 s=10144 TIME=+23h44m15s136ms:+1d23h44m15s136ms NET PERIODIC PERSISTED satisfied:0x13600000 unsatisfied:0x80000000}: 129648191
+6535-    JobStatus{637bc8e androidx.work.systemjobscheduler:u0a144/27 @androidx.work.systemjobscheduler@com.google.android.googlequicksearchbox/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10144 TIME=+7h57m10s936ms:none NET CHARGING satisfied:0x13600003 unsatisfied:0x80000000}: 54583991
+6536-    JobStatus{594419e androidx.work.systemjobscheduler:u0a135/1001 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10135 TIME=+5h49m39s169ms:none NET satisfied:0x13600000 unsatisfied:0x80000000}: 48552224
+6537-    JobStatus{153a9da #u0a144/-107 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService u=0 s=10144 TIME=+2d23h44m24s107ms:+2d23h54m24s107ms satisfied:0x3600000 unsatisfied:0x80000000}: 285597162
+6538-    JobStatus{c33af41 #u0a129/111007999 com.google.android.apps.safetyhub/com.google.android.libraries.notifications.entrypoints.scheduled.ScheduledTaskService u=0 s=10129 TIME=+23h44m26s162ms:+1d23h44m26s162ms NET PERIODIC PERSISTED satisfied:0x13600000 unsatisfied:0x80000000}: 129659217
+6539-    JobStatus{36f2793 #u0a194/3 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionEventCleanupJobService u=0 s=10194 TIME=+23h44m18s786ms:+1d23h44m18s786ms PERIODIC PERSISTED satisfied:0x3600000 unsatisfied:0x80000000}: 129651841
+6540-    JobStatus{a52447f androidx.work.systemjobscheduler:u0a135/1002 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10135 TIME=+2d23h49m39s210ms:none CHARGING satisfied:0x3600003 unsatisfied:0x80000000}: 286152265
+6541-    JobStatus{c7779e8 #u0a194/2 com.google.android.permissioncontroller/com.android.permissioncontroller.hibernation.HibernationJobService u=0 s=10194 TIME=+14d23h44m18s518ms:+29d23h44m18s518ms PERIODIC PERSISTED satisfied:0x3600000 unsatisfied:0x80000000}: 1944051573
+6542-    JobStatus{ee22f9f #u0a142/6 com.google.android.apps.wellbeing/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10142 TIME=+23h44m16s104ms:none satisfied:0x3600000 unsatisfied:0x80000000}: 108289159
+6543-    JobStatus{c95e221 #u0a129/7 com.google.android.apps.safetyhub/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10129 TIME=+7h44m26s561ms:none satisfied:0x3600000 unsatisfied:0x80000000}: 51539616
+6544-    JobStatus{adae6d5 #1000/2030028 android/com.android.server.pm.DynamicCodeLoggingService u=0 s=1000 TIME=-16m7s726ms:+23h43m52s274ms CHARGING IDLE PERIODIC satisfied:0x83600003 unsatisfied:0x4}: 43225329
+--
+8258:       -10m54s448ms   START: #u0a209/1 io.github.esesemdi.allmetar/.UpdateJobService
+8259:       -10m46s886ms    STOP: #u0a209/1 io.github.esesemdi.allmetar/.UpdateJobService app called jobFinished
+8260-        -7m19s876ms   START: #u0a144/-353 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService
+8261-        -7m19s459ms    STOP: #u0a144/-353 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService canceled
+8262-        -7m01s082ms   START: #u0a135/1029 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService
+8263-        -7m01s078ms   START: #u0a135/1030 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService
+8264-        -7m01s063ms    STOP: #u0a135/1029 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService app called jobFinished
+8265-        -7m01s010ms    STOP: #u0a135/1030 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService app called jobFinished
+8266-        -6m46s189ms START-P: #u0a135/1573857705 com.google.android.apps.messaging/com.google.android.libraries.internal.growth.growthkit.internal.jobs.impl.GrowthKitJobService
+8267-        -6m46s182ms START-P: #u0a135/1573857707 com.google.android.apps.messaging/com.google.android.libraries.internal.growth.growthkit.internal.jobs.impl.GrowthKitJobService
+8268-        -6m46s172ms START-P: #u0a135/1573857706 com.google.android.apps.messaging/com.google.android.libraries.internal.growth.growthkit.internal.jobs.impl.GrowthKitJobService
+8269-        -6m46s164ms  STOP-P: #u0a135/1573857706 com.google.android.apps.messaging/com.google.android.libraries.internal.growth.growthkit.internal.jobs.impl.GrowthKitJobService app called jobFinished
+8270-        -6m46s155ms  STOP-P: #u0a135/1573857707 com.google.android.apps.messaging/com.google.android.libraries.internal.growth.growthkit.internal.jobs.impl.GrowthKitJobService app called jobFinished
+8271-        -6m46s076ms   START: #u0a135/1031 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService
+8272-        -6m46s013ms    STOP: #u0a135/1031 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService app called jobFinished
+8273-        -6m45s293ms  STOP-P: #u0a135/1573857705 com.google.android.apps.messaging/com.google.android.libraries.internal.growth.growthkit.internal.jobs.impl.GrowthKitJobService app called jobFinished
+8274-
+8275-Pending queue:
+8276-  None
+8277-
+8278-Active jobs:
+8279-  N/A
