@@ -1,7 +1,6 @@
 package io.github.esesemdi.allmetar;
 
 import android.content.Context;
-import android.util.Log;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -12,9 +11,6 @@ import android.widget.Scroller;
 
 /** Pages laid side by side; a sideways swipe moves between them. */
 final class Pager extends ViewGroup {
-    private static final String TAG = "AllMetarPager";
-    private static final boolean DEBUG = true;
-
     interface Listener {
         void onPage(int index);
     }
@@ -144,9 +140,6 @@ final class Pager extends ViewGroup {
                 if (dragging) {
                     scroller.abortAnimation();
                 }
-                if (DEBUG) {
-                    Log.d(TAG, "down x=" + downX + " y=" + downY + " dragging=" + dragging + " page=" + page);
-                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 track(e);
@@ -155,9 +148,6 @@ final class Pager extends ViewGroup {
                     if (dy > touchSlop && dy >= Math.abs(e.getX() - downX)) {
                         vertical = true;
                     }
-                }
-                if (DEBUG) {
-                    Log.d(TAG, "move x=" + e.getX() + " y=" + e.getY() + " dragging=" + dragging + " vertical=" + vertical);
                 }
                 break;
             case MotionEvent.ACTION_UP:
@@ -215,9 +205,6 @@ final class Pager extends ViewGroup {
      */
     @Override
     public void requestDisallowInterceptTouchEvent(boolean disallow) {
-        if (DEBUG) {
-            Log.d(TAG, "disallow=" + disallow + " vertical=" + vertical + " dragging=" + dragging);
-        }
         if (disallow && !vertical && !dragging) {
             return;
         }
@@ -226,9 +213,6 @@ final class Pager extends ViewGroup {
 
     /** Ends a drag on the nearest page, or on the next one in the direction of a flick. */
     private void settle(float velocityX) {
-        if (DEBUG) {
-            Log.d(TAG, "settle v=" + velocityX + " scrollX=" + getScrollX() + " w=" + getWidth() + " page=" + page);
-        }
         dragging = false;
         int w = getWidth();
         if (w <= 0) {

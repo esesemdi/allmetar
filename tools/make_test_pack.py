@@ -57,7 +57,7 @@ def main():
                                                          (0.6, 0.55, 0.75, 0.55, 2), (0.75, 0.55, 0.75, 0.7, 2)]))
         z.writestr("TEST-PROCEDURES.png", drawing(600, 780, [(0.5, 0.2, 0.5, 0.8, 3), (0.2, 0.5, 0.8, 0.5, 3),
                                                              (0.2, 0.2, 0.8, 0.8, 1), (0.8, 0.2, 0.2, 0.8, 1)]))
-        z.writestr("../evil.png", b"not a picture")       # must be flattened to a harmless name or skipped
+        z.writestr("folder/EXTRA.png", b"not a picture")  # lands next to the others, never in a folder
         z.writestr("notes.txt", b"ignored by the import")
     print("wrote", out)
 

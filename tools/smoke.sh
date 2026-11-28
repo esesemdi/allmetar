@@ -270,7 +270,7 @@ sleep 1
 
 # --- radar and GFA under the TAF
 if scroll_to content-desc "Radar"; then
-  adb shell input swipe 540 1700 540 1100 300; sleep 5
+  adb shell input swipe 540 1700 540 1450 400; sleep 5
   shot cywg-radar
   tap text RAIN; sleep 6
   shot cywg-radar-rain
@@ -303,11 +303,8 @@ else
 fi
 
 # --- swipe back through the tabs; pull down to refresh inside a location
-shot back-from-fullscreen
-adb logcat -d -s AllMetarPager:D | tail -5 > "$OUT/pager-before.txt" 2>&1
 swipe_right
 sleep 2
-adb logcat -d -s AllMetarPager:D | tail -40 > "$OUT/pager-first-swipe.txt" 2>&1
 shot swiped-to-metar
 swipe_right
 sleep 2

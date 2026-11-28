@@ -32,6 +32,13 @@ final class Charts {
     private static final long MAX_TOTAL_BYTES = 800L * 1024 * 1024;
     private static final int MAX_FILES = 20000;
 
+    /** A problem worth telling the user about in its own words. */
+    private static final class Problem extends IOException {
+        Problem(String message) {
+            super(message);
+        }
+    }
+
     static final class Chart {
         final File file;
         final String title;
@@ -141,14 +148,14 @@ final class Charts {
             try {
                 delete(incoming);
                 if (!incoming.mkdirs()) {
-                    throw new IOException("No room to unpack");
+                    throw new Problem("no room to unpack it.");
                 }
                 int files = 0;
                 long total = 0;
                 long lastNote = 0;
                 try (InputStream in = app.getContentResolver().openInputStream(uri)) {
                     if (in == null) {
-                        throw new IOException("The file could not be opened");
+                        throw new Problem("the file could not be opened.");
                     }
                     ZipInputStream zip = new ZipInputStream(new BufferedInputStream(in, 64 * 1024));
                     byte[] buf = new byte[64 * 1024];
@@ -161,14 +168,14 @@ final class Charts {
                             continue;
                         }
                         if (++files > MAX_FILES) {
-                            throw new IOException("Too many files");
+                            throw new Problem("the pack has too many files.");
                         }
                         try (OutputStream out = new FileOutputStream(new File(incoming, name))) {
                             int n;
                             while ((n = zip.read(buf)) > 0) {
                                 total += n;
                                 if (total > MAX_TOTAL_BYTES) {
-                                    throw new IOException("The pack is too large");
+                                    throw new Problem("the pack is too large.");
                                 }
                                 out.write(buf, 0, n);
                             }
@@ -191,11 +198,14 @@ final class Charts {
                     File current = dir(app);
                     delete(current);
                     if (!incoming.renameTo(current)) {
-                        throw new IOException("Could not store the charts");
+                        throw new Problem("the charts could not be stored.");
                     }
                     index = null;
                 }
                 result = "Charts imported for " + aerodromes + " aerodromes.";
+            } catch (Problem e) {
+                delete(incoming);
+                result = "Not imported: " + e.getMessage();
             } catch (IOException | RuntimeException e) {
                 delete(incoming);
                 result = "Not imported: this is not an AllMetar chart pack.";
