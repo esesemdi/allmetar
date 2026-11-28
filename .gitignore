@@ -9,3 +9,6 @@ captures/
 *.p12
 *.jks
 *.keystore
+# chart packs and the CFS itself are your own copies and must never be published here
+*.zip
+*.pdf

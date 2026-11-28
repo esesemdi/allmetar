@@ -102,6 +102,7 @@ public final class DetailActivity extends Activity {
     private String radarFrame;
     private String gfaKind;
     private String gfaFrame;
+    private int chartsCheckedAt;
     /** Set by a long press so that lifting the finger does not also count as a tap on the word. */
     private boolean longPressed;
 
@@ -187,6 +188,16 @@ public final class DetailActivity extends Activity {
             page.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 32));
             scroll.addView(page, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (i == 0) {
+                // charts are loaded as they come near the screen
+                scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+                    if (Math.abs(y - chartsCheckedAt) > Ui.dp(this, 120)) {
+                        chartsCheckedAt = y;
+                        fillCharts();
+                    }
+                });
+                page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> page.post(this::fillCharts));
+            }
             scrolls[i] = scroll;
             pages[i] = page;
             pager.addView(new PullRefreshLayout(this, scroll, this::refresh));
@@ -352,9 +363,7 @@ public final class DetailActivity extends Activity {
             dirty[2] = true;
             renderPage(2);
         }
-        for (Runnable r : aerodromeCharts) {
-            r.run();
-        }
+        fillCharts();
         for (Runnable r : radarAndCharts) {
             r.run();
         }
@@ -1200,11 +1209,11 @@ public final class DetailActivity extends Activity {
                 }
             });
             Runnable fill = () -> {
-                Bitmap b = pictures.bitmap(chart.file);
+                // only charts on or near the screen are kept in memory: some aerodromes have a dozen
+                Bitmap b = isNearScreen(view) ? pictures.bitmap(chart.file) : null;
                 view.setBitmap(b);
                 view.setMessage(b != null ? "" : pictures.error(pictures.keyOf(chart.file)) != null ? "NOT READABLE" : "");
             };
-            fill.run();
             aerodromeCharts.add(fill);
         }
         if (!list.isEmpty()) {
@@ -1222,6 +1231,22 @@ public final class DetailActivity extends Activity {
             button("Import CFS charts", v -> pickChartPack()).setContentDescription("Import CFS charts");
         } else if (editing) {
             button("Replace CFS charts", v -> pickChartPack());
+        }
+    }
+
+    private boolean isNearScreen(View v) {
+        ScrollView scroll = scrolls[0];
+        int height = scroll.getHeight();
+        if (!v.isLaidOut() || height == 0) {
+            return false;
+        }
+        int y = scroll.getScrollY();
+        return v.getBottom() > y - height && v.getTop() < y + 2 * height;
+    }
+
+    private void fillCharts() {
+        for (Runnable r : aerodromeCharts) {
+            r.run();
         }
     }
 

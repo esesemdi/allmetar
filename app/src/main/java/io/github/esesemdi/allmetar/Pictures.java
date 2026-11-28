@@ -256,7 +256,7 @@ final class Pictures {
         Long at = loadedAt.get(p.key);
         boolean stale = p.maxAge > 0 && (at == null || now - at > p.maxAge);
         if ((b == null || stale) && !loading.contains(p.key) && now - failed(p.key) > RETRY_AFTER) {
-            load(p.key, file(p), p.url, p.maxAge);
+            load(p.key, file(p), p.url, p.maxAge, false);
         }
         return b;
     }
@@ -271,7 +271,7 @@ final class Pictures {
         String key = "file:" + f.getName() + ":" + f.lastModified();
         Bitmap b = bitmaps.get(key);
         if (b == null && !loading.contains(key) && !errors.containsKey(key)) {
-            load(key, f, null, 0);
+            load(key, f, null, 0, true);
         }
         return b;
     }
@@ -280,7 +280,7 @@ final class Pictures {
         return "file:" + f.getName() + ":" + f.lastModified();
     }
 
-    private void load(final String key, final File f, final String url, final long maxAge) {
+    private void load(final String key, final File f, final String url, final long maxAge, final boolean lineArt) {
         loading.add(key);
         pool.execute(() -> {
             Bitmap b = null;
@@ -297,7 +297,7 @@ final class Pictures {
                         }
                     }
                 }
-                b = decode(f);
+                b = decode(f, lineArt);
                 if (b == null) {
                     error = "Could not be read";
                     if (url != null) {
@@ -325,7 +325,8 @@ final class Pictures {
         });
     }
 
-    private static Bitmap decode(File f) {
+    /** Black-and-white line art is decoded at half the memory per pixel. */
+    private static Bitmap decode(File f, boolean lineArt) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(f.getPath(), bounds);
@@ -338,6 +339,9 @@ final class Pictures {
             sample *= 2;
         }
         o.inSampleSize = sample;
+        if (lineArt) {
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
+        }
         return BitmapFactory.decodeFile(f.getPath(), o);
     }
 

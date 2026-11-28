@@ -185,6 +185,9 @@ shot aerodrome-after-editing-2
 python3 tools/make_test_pack.py allmetar-test-charts.zip
 adb push allmetar-test-charts.zip /sdcard/Download/allmetar-test-charts.zip
 sleep 3
+# back to the top of the page first (the last of these may pull to refresh, which is harmless)
+adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200
+sleep 2
 if scroll_to text "IMPORT CFS CHARTS"; then
   shot charts-not-imported
   tap text "IMPORT CFS CHARTS"
@@ -303,7 +306,14 @@ sleep 2
 shot swiped-to-aerodrome
 swipe_left
 sleep 2
-pull_down
+shot swiped-forward-to-metar
+adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200
+sleep 1
+# hold the pull so the screenshot shows it, then let go
+adb shell input swipe 540 700 540 1700 2500 &
+sleep 1.6
+shot pulling-to-refresh
+wait
 sleep 1
 shot pulled-to-refresh-location
 sleep 10

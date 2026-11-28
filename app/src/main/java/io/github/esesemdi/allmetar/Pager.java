@@ -202,7 +202,8 @@ final class Pager extends ViewGroup {
         if (velocityX <= -minFling) {
             target = (int) Math.floor(position) + 1;
         } else if (velocityX >= minFling) {
-            target = (int) Math.floor(position);
+            // also right for a flick so quick that the page had not moved yet
+            target = (int) Math.ceil(position) - 1;
         } else {
             target = Math.round(position);
         }
