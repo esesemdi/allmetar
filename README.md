@@ -1,8 +1,10 @@
 # AllMetar
 
-A minimalist Android app for aviation weather: up to 10 saved aerodromes, each with its current
-METAR, recent and week-long METAR history, TAFs, frequencies, runways and (for Canada) NOTAMs.
-Includes a 4x1 home-screen widget showing the current METAR of one saved location.
+A minimalist Android app for aviation weather, in two sections. **Information**: up to 10 saved
+aerodromes, each with its current METAR, TAF, SIGMETs, AIRMETs and pilot reports, a week of history,
+radar, GFA charts, upper winds, frequencies, runways and (for Canada) NOTAMs. **Tools**: a flight
+computer that can take its numbers from the saved aerodromes. Includes a 4x1 home-screen widget
+showing the current METAR of one saved location.
 
 **Not an official briefing source.** Always confirm weather, NOTAMs and aerodrome data with
 NAV CANADA / FAA sources and current publications (CFS, Chart Supplement) before flight.
@@ -15,41 +17,81 @@ NAV CANADA / FAA sources and current publications (CFS, Chart Supplement) before
 To add the widget: long-press the home screen, choose Widgets, find AllMetar, place it and pick a location.
 Long-press the widget to change its location later.
 
-## What it shows
+## Information
 
-| Section | Content | Source |
+| Where | Content | Source |
 | --- | --- | --- |
-| List | Current METAR of each saved location | aviationweather.gov |
-| METAR | 5 latest reports, plus one report every 3 hours for the past 7 days | aviationweather.gov |
-| TAF | Current TAF | aviationweather.gov |
-| TAF | Radar still and graphic area forecast (Canada) | NAV CANADA CFPS |
-| TAF | Radar still and regional forecast charts (contiguous US) | weather.gov, aviationweather.gov |
+| List | Current METAR and flight category of each saved location | aviationweather.gov |
+| WX | Current TAF, then the 5 latest METARs with the SIGMETs, AIRMETs and pilot reports within 100 NM, newest first | aviationweather.gov, NAV CANADA CFPS |
+| WX, History | One METAR every 3 hours for the past 7 days, and the area reports that are over | as above |
+| GFA | Radar still and graphic area forecast (Canada) | NAV CANADA CFPS |
+| GFA | Radar still and regional forecast charts (contiguous US) | weather.gov, aviationweather.gov |
+| GFA | Upper winds and temperatures (Canada) | NAV CANADA CFPS |
+| Aerodrome | Pressure and density altitude, wind along each runway, daylight | worked out from the latest METAR |
 | Aerodrome | Frequencies, runways, elevation | OurAirports (bundled, community data) |
 | Aerodrome | NOTAMs (Canadian aerodromes) | NAV CANADA CFPS |
 | Aerodrome | Sketch and VFR terminal procedures charts (Canada) | your own chart pack, see below |
 
+The name in the top left corner alternates between the app's and the section's; tap it to switch
+between Information and Tools.
+
+The dot beside an identifier is the flight category of the latest METAR: green VFR, blue MVFR,
+red IFR, magenta LIFR. An aerodrome that reports no weather of its own gets the nearest METAR
+(within 60 NM) and TAF (within 100 NM); the line above the report says which station it is and how
+far away, and the dot is a ring.
+
 Only the words that matter are coloured. **Red**: the ceiling and/or visibility that make a report
 LIFR (ceiling below 500 ft, visibility below 1 statute mile). **Yellow**: values that meet one of
-your weather watch targets. Where both apply, red wins. In a TAF each group is judged on its own.
+the location's weather watch targets. Where both apply, red wins. In a TAF each group is judged on
+its own.
 
-**Weather watch** (WATCH on the main screen): set targets for ceiling, visibility, temperature, wind
-and gust, each "at or below" or "at or above" a value, and switch the watch on.
+**Weather watch** (WATCH on a location's screen, or press and hold the location in the list): each
+location has its own targets for ceiling, visibility, temperature, wind and gust, each "at or
+below" or "at or above" a value. When a new TAF starts to forecast one of them you get a
+notification, once per target until the forecast drops it again.
 
-Swipe sideways to move between the Aerodrome, METAR and TAF tabs. Pull down to refresh, on the list
+Runway numbers are magnetic and METAR winds are true, so the wind along each runway uses the
+magnetic variation at the aerodrome (WMM2025). Runway numbers are rounded to 10 degrees: treat the
+components as close, not exact.
+
+Swipe sideways to move between the Aerodrome, WX and GFA tabs. Pull down to refresh, on the list
 and inside a location. Tap a radar picture, chart or sketch to see it full screen (pinch to zoom).
 
-Press any word of a METAR, TAF or NOTAM on a location's screen to see what it means; press and hold
-to copy the whole report. On the Aerodrome tab, **Edit aerodrome data** lets you change or add
-frequencies, runways and the elevation, and add your own fields (a heading and free text). Lines you
-entered are marked "yours", and the built-in data can be restored at any time.
+Press any word of a METAR, TAF, SIGMET, AIRMET, pilot report or NOTAM on a location's screen to
+see what it means; press and hold to copy the whole report. On the Aerodrome tab, **Edit aerodrome
+data** lets you change or add frequencies, runways and the elevation, and add your own fields (a
+heading and free text). Lines you entered are marked "yours", and the built-in data can be
+restored at any time.
 
 The app updates in the background at about ten past every hour (when that hour's reports have
 reached the feed), checks again a few times if a report is late, and catches up as soon as the
 connection returns after being offline. It also updates whenever it is opened with data older than
 ten minutes. All times are UTC.
 
-US NOTAMs are not shown: the FAA does not offer an open NOTAM feed. The app links to the FAA
-NOTAM Search site instead.
+Not available: US NOTAMs (the FAA does not offer an open NOTAM feed; the app links to the FAA NOTAM
+Search site) and US upper winds (the open feed was withdrawn).
+
+## Tools
+
+| Group | Calculations |
+| --- | --- |
+| Altitude | Pressure and density altitude, cloud base |
+| Airspeed | True airspeed, airspeed to fly for a planned true airspeed |
+| Wind | Heading and groundspeed, runway wind components, wind found in flight |
+| Time, speed, distance | Any one of the three from the other two |
+| Fuel | Fuel used, fuel flow, endurance |
+| Climb, descent | Rate for a distance, top of descent, glide |
+| Planning | Weight and balance, trip planner, holding entry |
+| Conversions | Distance, speed, height, temperature, volume, weight, pressure, avgas weight |
+
+Answers appear as you type and what you typed is kept. **Use a location** fills in the elevation,
+altimeter setting, temperature, dew point, wind and variation from a saved aerodrome's latest
+METAR, and offers its runways. In the trip planner, **Look up distance and course** works between
+any two aerodromes of the built-in list, and **Use the upper winds** takes the wind at the leg's
+altitude from the forecast stored for a saved Canadian aerodrome.
+
+The flight computer is an aid for planning and study. Check its answers against the aircraft's
+own performance and loading data.
 
 ## Aerodrome charts (chart pack)
 
@@ -80,7 +122,9 @@ To build locally, open the folder in Android Studio or run `./gradlew assembleRe
 
 ```
 git clone --depth 1 https://github.com/davidmegginson/ourairports-data
+pip install pygeomag
 python3 tools/build_airports.py ourairports-data
 ```
 
-This rewrites `app/src/main/assets/airports.tsv` (Canada and US; airports and seaplane bases).
+This rewrites `app/src/main/assets/airports.tsv` (Canada and US; airports and seaplane bases, each
+with its magnetic variation).

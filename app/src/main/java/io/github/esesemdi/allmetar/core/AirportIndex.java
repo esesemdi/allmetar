@@ -28,9 +28,22 @@ public final class AirportIndex {
         public final String country;
         public final String type;
         public final String others;
+        /** Degrees; NaN when unknown. */
+        public final double lat;
+        public final double lon;
+        /** Magnetic variation in degrees, east positive; NaN when unknown. */
+        public final double variation;
         final String haystack;
 
         Entry(String id, String name, String city, String region, String country, String type, String others) {
+            this(id, name, city, region, country, type, others, Double.NaN, Double.NaN, Double.NaN);
+        }
+
+        Entry(String id, String name, String city, String region, String country, String type, String others,
+              double lat, double lon, double variation) {
+            this.lat = lat;
+            this.lon = lon;
+            this.variation = variation;
             this.id = id;
             this.name = name;
             this.city = city;
@@ -65,8 +78,44 @@ public final class AirportIndex {
             if (line.length() > 2 && line.charAt(0) == 'A' && line.charAt(1) == '\t') {
                 String[] f = line.split("\t", -1);
                 if (f.length >= 11) {
-                    out.add(new Entry(f[1], f[2], f[3], f[4], f[5], f[9], f[10]));
+                    out.add(new Entry(f[1], f[2], f[3], f[4], f[5], f[9], f[10], number(f[7]), number(f[8]),
+                            f.length > 11 ? number(f[11]) : Double.NaN));
                 }
+            }
+        }
+        return out;
+    }
+
+    private static double number(String s) {
+        try {
+            return s.isEmpty() ? Double.NaN : Double.parseDouble(s);
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
+    }
+
+    /**
+     * Canadian aerodromes with a "CY.." identifier around a position, nearest first: the ones
+     * that may have an upper wind forecast.
+     */
+    public static List<String> windSites(List<Entry> all, final double lat, final double lon, int limit, double maxNm) {
+        List<Entry> near = new ArrayList<>();
+        for (Entry e : all) {
+            if (e.id.length() == 4 && e.id.startsWith("CY") && !Double.isNaN(e.lat)
+                    && Math.abs(e.lat - lat) < 8 && E6B.distance(lat, lon, e.lat, e.lon) <= maxNm) {
+                near.add(e);
+            }
+        }
+        java.util.Collections.sort(near, new java.util.Comparator<Entry>() {
+            @Override
+            public int compare(Entry a, Entry b) {
+                return Double.compare(E6B.distance(lat, lon, a.lat, a.lon), E6B.distance(lat, lon, b.lat, b.lon));
+            }
+        });
+        List<String> out = new ArrayList<>();
+        for (Entry e : near) {
+            if (out.size() < limit) {
+                out.add(e.id);
             }
         }
         return out;

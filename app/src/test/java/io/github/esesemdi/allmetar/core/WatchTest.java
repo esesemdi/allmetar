@@ -105,24 +105,81 @@ public class WatchTest {
     }
 
     @Test
-    public void isRemembered() throws Exception {
+    public void isRememberedPerLocation() throws Exception {
         File dir = Files.createTempDirectory("allmetar-watch").toFile();
         dir.deleteOnExit();
         Store a = new Store(dir);
-        assertFalse(a.watch().on);
-        a.setWatch(Watch.none().withOn(true).with(Watch.CEILING, 2500, true).with(Watch.WIND, 15, false)
-                .with(Watch.TEMPERATURE, -20.5, false));
-        Watch w = new Store(dir).watch();
+        a.add(Station.create("CYWG", "", null));
+        a.add(Station.create("CYAV", "", null));
+        assertFalse(a.get("CYWG").watch.on);
+        a.update("CYWG", new Store.Change() {
+            @Override
+            public void apply(Station.Edit e) {
+                e.watch = Watch.none().withOn(true).with(Watch.CEILING, 2500, true).with(Watch.WIND, 15, false)
+                        .with(Watch.TEMPERATURE, -20.5, false);
+            }
+        });
+        Store b = new Store(dir);
+        Watch w = b.get("CYWG").watch;
         assertTrue(w.on);
         assertTrue(w.isSet(Watch.CEILING));
         assertEquals(2500, (int) w.value(Watch.CEILING));
         assertTrue(w.below(Watch.CEILING));
         assertFalse(w.below(Watch.WIND));
-        assertFalse(w.below(Watch.TEMPERATURE));
-        assertTrue(Math.abs(w.value(Watch.TEMPERATURE) + 20.5) < 0.001);
+        assertEquals(-20.5, w.value(Watch.TEMPERATURE), 0.001);
         assertFalse(w.isSet(Watch.VISIBILITY));
-        assertFalse(w.isSet(Watch.GUST));
-        assertTrue(Watch.defaultBelow(Watch.CEILING));
-        assertFalse(Watch.defaultBelow(Watch.GUST));
+        assertFalse("the other location keeps its own", b.get("CYAV").watch.active());
     }
+
+    @Test
+    public void theOldSingleWatchCarriesOverToEveryLocation() throws Exception {
+        File dir = Files.createTempDirectory("allmetar-watch-old").toFile();
+        dir.deleteOnExit();
+        // files as version 1.0.15 wrote them: one watch in the index, none in the locations
+        Files.write(new File(dir, "index.json").toPath(), ("{\"order\":[\"CYWG\",\"KGFK\"],\"widgets\":{},\"lastRefresh\":0,"
+                + "\"watch\":{\"on\":true,\"t\":[{\"p\":1,\"v\":3.0,\"below\":true}]}}").getBytes("UTF-8"));
+        Store seed = new Store(dir);
+        Watch old = Watch.none().withOn(true).with(Watch.VISIBILITY, 3, true);
+        Files.write(new File(dir, "index.json").toPath(), ("{\"order\":[\"CYWG\",\"KGFK\"],\"widgets\":{},\"lastRefresh\":0,"
+                + "\"watch\":" + Json.write(old.toJson()) + "}").getBytes("UTF-8"));
+        Files.write(new File(dir, "st_CYWG.json").toPath(), "{\"id\":\"CYWG\",\"name\":\"Winnipeg\"}".getBytes("UTF-8"));
+        Files.write(new File(dir, "st_KGFK.json").toPath(), "{\"id\":\"KGFK\",\"name\":\"Grand Forks\"}".getBytes("UTF-8"));
+        Store s = new Store(dir);
+        assertTrue(s.get("CYWG").watch.active());
+        assertEquals(3, (int) s.get("KGFK").watch.value(Watch.VISIBILITY));
+        s.update("CYWG", new Store.Change() {
+            @Override
+            public void apply(Station.Edit e) {
+                e.watch = Watch.none();
+            }
+        });
+        Store again = new Store(dir);
+        assertFalse("once a location has its own watch the old one no longer applies", again.get("CYWG").watch.active());
+        assertTrue(again.get("KGFK").watch.active());
+    }
+
+    @Test
+    public void forecastHits() {
+        long midnight = 1795564800L; // 2026-11-25T00:00:00Z
+        Taf taf = new Taf(midnight + 11 * 3600, midnight + 12 * 3600, midnight + 36 * 3600,
+                "TAF CYWG 251140Z 2512/2612 18010KT P6SM OVC008 TEMPO 2512/2515 1/2SM FZFG VV002 "
+                        + "FM251700 20012G22KT P6SM SCT030 BECMG 2520/2522 OVC004 RMK NXT FCST BY 251800Z");
+        assertTrue(Watch.none().with(Watch.CEILING, 1000, true).forecast(taf, midnight + 12 * 3600).isEmpty());
+        Watch w = Watch.none().withOn(true).with(Watch.CEILING, 1000, true).with(Watch.GUST, 20, false);
+        java.util.List<Watch.Hit> hits = w.forecast(taf, midnight + 12 * 3600);
+        assertEquals(2, hits.size());
+        assertEquals(Watch.CEILING, hits.get(0).parameter);
+        assertEquals("OVC008", hits.get(0).words);
+        assertEquals(midnight + 12 * 3600, hits.get(0).from);
+        assertEquals(Watch.GUST, hits.get(1).parameter);
+        assertEquals("20012G22KT", hits.get(1).words);
+        assertEquals(midnight + 17 * 3600, hits.get(1).from);
+        assertEquals((1 << Watch.CEILING) | (1 << Watch.GUST), Watch.mask(hits));
+        // later on, the groups that are over no longer count
+        hits = w.forecast(taf, midnight + 18 * 3600);
+        assertEquals("the low ceiling before 17Z is past; the one forecast for 20Z counts", "OVC004", hits.get(0).words);
+        assertTrue(Watch.none().withOn(true).with(Watch.VISIBILITY, 0.25, true).forecast(taf, midnight + 12 * 3600).isEmpty());
+        assertTrue(w.forecast(null, 0).isEmpty());
+    }
+
 }

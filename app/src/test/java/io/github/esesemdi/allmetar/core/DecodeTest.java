@@ -335,4 +335,57 @@ public class DecodeTest {
             }
         }
     }
+
+    // ------------------------------------------------------------ SIGMET, AIRMET, PIREP
+
+    private static String area(String text, String word) {
+        String[] w = text.split("\\s+");
+        for (int i = 0; i < w.length; i++) {
+            if (w[i].equals(word)) {
+                Decode.Hit h = Decode.decode(Decode.AREA, w, i);
+                return h == null ? null : h.text;
+            }
+        }
+        throw new AssertionError("no word " + word);
+    }
+
+    @Test
+    public void pilotReportFieldsAreExplained() {
+        String p = "UACN10 CYXU 032133 YZ UA /OV CYXU 090010 /TM 2120 /FL080 /TP PA31 /SK 020BKN040 110OVC"
+                + " /TA -12 /WV 030045 /TB MDT CAT 060-080 /IC LGT RIME 020-040 /RM NIL TURB CYYZ-CYHM";
+        assertEquals("Routine pilot report.", area(p, "UA"));
+        assertTrue(area(p, "/OV").startsWith("Where"));
+        assertEquals("Bearing 090\u00b0 and 10 nautical miles from the place named before.", area(p, "090010"));
+        assertEquals("Observed at 21:20 UTC.", area(p, "2120"));
+        assertEquals("Altitude of the aircraft: 8,000 ft.", area(p, "/FL080"));
+        assertEquals("Aircraft type: PA31.", area(p, "PA31"));
+        assertEquals("Broken cloud, base 2,000 ft, top 4,000 ft.", area(p, "020BKN040"));
+        assertEquals("Overcast, base 11,000 ft.", area(p, "110OVC"));
+        assertTrue(area(p, "-12").contains("12"));
+        assertEquals("Wind from 030\u00b0 at 45 knots.", area(p, "030045"));
+        assertEquals("Moderate.", area(p, "MDT"));
+        assertEquals("Between 6,000 ft and 8,000 ft.", area(p, "060-080"));
+        assertEquals("Rime ice: rough, milky, brittle.", area(p, "RIME"));
+        assertEquals("Turbulence.", area(p, "TURB"));
+    }
+
+    @Test
+    public void sigmetWordsAreExplained() {
+        String s = "WSCN23 CWAO 281726 CZWG SIGMET B2 VALID 281725/282125 CWEG- CZWG WINNIPEG FIR SEV TURB FCST"
+                + " WTN 45 NM OF LINE /N4930 W09830/25 N YWG - /N5210 W10040 FL280/380 QS NC";
+        assertEquals("Applies from the 28th at 17:25 until the 28th at 21:25 UTC.", area(s, "281725/282125"));
+        assertEquals("Severe.", area(s, "SEV"));
+        assertEquals("Within.", area(s, "WTN"));
+        assertEquals("Latitude 49\u00b030' north.", area(s, "/N4930"));
+        assertEquals("Longitude 98\u00b030' west.", area(s, "W09830/25"));
+        assertTrue(area(s, "FL280/380").contains("28,000 ft to 38,000 ft"));
+        assertEquals("Quasi-stationary: hardly moving.", area(s, "QS"));
+        assertEquals("No change in intensity.", area(s, "NC"));
+        String us = "CONVECTIVE SIGMET 45C VALID UNTIL 1955Z MN ND FROM 40NNW INL-30E INL AREA SEV TS MOV FROM 26025KT."
+                + " TOPS TO FL380.";
+        assertEquals("19:55 UTC.", area(us, "1955Z"));
+        assertEquals("From 260\u00b0 at 25 knots.", area(us, "26025KT."));
+        assertEquals("Thunderstorms.", area(us, "TS"));
+        assertTrue(area(us, "FL380.").contains("38,000 ft"));
+    }
 }

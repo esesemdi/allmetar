@@ -25,6 +25,10 @@ def clean(s):
     return " ".join((s or "").replace("\t", " ").split())
 
 
+# decimal year the magnetic variation is worked out for
+VARIATION_YEAR = 2027.5
+
+
 def main():
     src = sys.argv[1]
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "src", "main", "assets", "airports.tsv")
@@ -74,12 +78,28 @@ def main():
                 continue
             a["fq"].append((clean(r["type"]).upper(), clean(r["description"]), mhz))
 
+    # magnetic variation (degrees, east positive) from the World Magnetic Model: pip install pygeomag
+    try:
+        from pygeomag import GeoMag
+        model = GeoMag()
+    except ImportError:
+        model = None
+        print("pygeomag is not installed: magnetic variation left empty")
+
+    def variation(a):
+        if model is None:
+            return ""
+        try:
+            return "%.1f" % model.calculate(glat=float(a["lat"]), glon=float(a["lon"]), alt=0, time=VARIATION_YEAR).d
+        except Exception:
+            return ""
+
     n_r = n_f = 0
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         for key in sorted(airports):
             a = airports[key]
             f.write("\t".join(["A", a["key"], a["name"], a["city"], a["region"], a["country"], a["elev"],
-                               a["lat"], a["lon"], a["type"], a["others"]]) + "\n")
+                               a["lat"], a["lon"], a["type"], a["others"], variation(a)]) + "\n")
             for rw in a["rw"]:
                 f.write("R\t" + "\t".join(rw) + "\n")
                 n_r += 1

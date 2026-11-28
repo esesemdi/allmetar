@@ -33,6 +33,12 @@ public class SyncTest {
         final Map<String, Long> step = new HashMap<>();
         final Set<String> withTaf = new HashSet<>();
         final List<String> urls = new ArrayList<>();
+        /** The forecast part of every TAF, after the validity. */
+        String tafBody;
+        /** NAV CANADA's answer to the area request; null for an empty one. */
+        String area;
+        /** Answers to "which stations are around here": by product, "metar" or "taf". */
+        final Map<String, String> near = new HashMap<>();
 
         @Override
         public long nowSec() {
@@ -49,6 +55,13 @@ public class SyncTest {
             for (String kv : url.substring(url.indexOf('?') + 1).split("&")) {
                 String[] p = kv.split("=", 2);
                 q.put(p[0], p.length > 1 ? p[1] : "");
+            }
+            if (q.containsKey("bbox")) {
+                return near.containsKey(url.contains("/taf?") ? "taf" : "metar")
+                        ? near.get(url.contains("/taf?") ? "taf" : "metar") : "[]";
+            }
+            if (url.contains("/pirep?") || url.contains("/airsigmet?") || url.contains("/gairmet?")) {
+                return "[]";
             }
             if (url.contains("/metar?")) {
                 long end = now;
@@ -84,10 +97,16 @@ public class SyncTest {
                         items.add("{\"icaoId\":\"" + id + "\",\"issueTime\":\""
                                 + java.time.Instant.ofEpochSecond(issued) + "\",\"validTimeFrom\":" + issued
                                 + ",\"validTimeTo\":" + (issued + 86400) + ",\"rawTAF\":\"TAF " + id + " " + issued
-                                + "\"}");
+                                + (tafBody == null ? "" : " " + tafBody) + "\"}");
                     }
                 }
                 return items.isEmpty() ? "" : "[" + String.join(",", items) + "]";
+            }
+            if (url.contains("alpha=sigmet")) {
+                return area != null ? area : "{\"meta\":{},\"data\":[]}";
+            }
+            if (url.contains("alpha=upperwind")) {
+                return "{\"meta\":{},\"data\":[]}";
             }
             if (url.contains("navcanada")) {
                 return Fixtures.NOTAMS;
@@ -174,7 +193,7 @@ public class SyncTest {
         assertTrue(f.urls.get(0).contains("ids=CYWG,KGFK"));
         assertFalse("no history request needed", f.urls.get(0).contains("date="));
         assertEquals(1, f.count("/taf?"));
-        assertEquals("NOTAMs only for the Canadian aerodrome", 1, f.count("navcanada"));
+        assertEquals("NOTAMs only for the Canadian aerodrome", 1, f.count("alpha=notam"));
         assertTrue(f.urls.toString().contains("site=CYWG"));
         assertEquals(f.now, store.get("CYWG").histTo);
         assertEquals(f.now, store.get("KGFK").histTo);
@@ -286,7 +305,7 @@ public class SyncTest {
         for (long t = (T0 / 180) * 180; t >= T0 - 7 * 86400; t -= 180) {
             assertTrue("missing " + t, have.contains(t));
         }
-        assertEquals(0, f.count("navcanada"));
+        assertEquals(0, f.count("alpha=notam"));
     }
 
     @Test
@@ -328,8 +347,180 @@ public class SyncTest {
             public void onChanged() {
                 calls[0]++;
             }
+
+            @Override
+            public void onAlert(String id, String text) {
+            }
         });
         sync.refreshAll();
         assertTrue(calls[0] >= 2);
+    }
+    private static Station at(String id, double lat, double lon) {
+        Airport a = new Airport(id, id, "", "", id.startsWith("K") ? "US" : "CA", "800", String.valueOf(lat),
+                String.valueOf(lon), "S", "", new ArrayList<Runway>(), new ArrayList<Freq>());
+        return Station.create(id, "", a);
+    }
+
+    @Test
+    public void aStripWithoutReportsBorrowsTheNearestStation() throws Exception {
+        FakeFeeds f = new FakeFeeds();
+        f.step.put("CYWG", 3600L);
+        f.withTaf.add("CYWG");
+        // The Forks is closer to Steinbach than the airport is, but reports no visibility
+        f.near.put("metar", "[{\"icaoId\":\"CXWN\",\"lat\":49.889,\"lon\":-97.13},"
+                + "{\"icaoId\":\"CYWG\",\"lat\":49.916,\"lon\":-97.249,\"visib\":15},"
+                + "{\"icaoId\":\"KRRT\",\"lat\":48.93,\"lon\":-95.34,\"visib\":\"10+\"}]");
+        f.near.put("taf", "[{\"icaoId\":\"CYWG\",\"lat\":49.916,\"lon\":-97.249,\"rawTAF\":\"TAF CYWG\"}]");
+        Store store = newStore();
+        store.add(at("CKK7", 49.4939, -96.6989));
+        Sync sync = new Sync(store, f, f, 0);
+        assertTrue(sync.refreshStation("CKK7"));
+        Station s = store.get("CKK7");
+        assertEquals("CYWG", s.near);
+        assertEquals("33 NM NW", s.nearInfo);
+        assertEquals("CYWG", s.nearTaf);
+        assertEquals("CYWG", s.metarSource());
+        assertTrue("its reports are shown", s.latestMetar().raw.startsWith("CYWG "));
+        assertHourlyWithoutGaps(s, f.now - 7 * 86400 + 3600, f.now);
+        assertEquals(1, s.tafs.size());
+        assertEquals("the name stays the strip's own", "", s.name);
+
+        // the hourly refresh asks for the stand-in, and does not search again
+        int searches = f.count("bbox=");
+        f.now += 3600;
+        assertTrue(sync.refreshAll());
+        assertEquals(searches, f.count("bbox="));
+        assertEquals((f.now / 3600) * 3600, store.get("CKK7").latestMetar().obs);
+    }
+
+    @Test
+    public void nothingNearbyIsNotAskedAgainForAWeek() throws Exception {
+        FakeFeeds f = new FakeFeeds();
+        Store store = newStore();
+        store.add(at("CKK7", 49.4939, -96.6989));
+        Sync sync = new Sync(store, f, f, 0);
+        sync.refreshStation("CKK7");
+        assertEquals("", store.get("CKK7").near);
+        assertEquals(2, f.count("bbox="));
+        f.now += 3 * 86400;
+        sync.refreshAll();
+        assertEquals(2, f.count("bbox="));
+        f.now += 5 * 86400;
+        sync.refreshAll();
+        assertEquals(4, f.count("bbox="));
+    }
+
+    @Test
+    public void aLocationWithItsOwnReportsBorrowsNothing() throws Exception {
+        FakeFeeds f = new FakeFeeds();
+        f.step.put("CYWG", 3600L);
+        f.withTaf.add("CYWG");
+        Store store = newStore();
+        store.add(at("CYWG", 49.91, -97.24));
+        new Sync(store, f, f, 0).refreshStation("CYWG");
+        assertEquals(0, f.count("bbox="));
+        assertEquals("", store.get("CYWG").near);
+        assertEquals("CYWG", store.get("CYWG").tafSource());
+    }
+
+    @Test
+    public void aForecastThatMeetsAWatchTargetIsAnnouncedOnce() throws Exception {
+        FakeFeeds f = new FakeFeeds();
+        f.step.put("CYWG", 3600L);
+        f.withTaf.add("CYWG");
+        f.tafBody = "2512/2612 18010KT P6SM SCT040";
+        Store store = newStore();
+        store.add(Station.create("CYWG", "", null));
+        store.update("CYWG", new Store.Change() {
+            @Override
+            public void apply(Station.Edit e) {
+                e.watch = Watch.none().withOn(true).with(Watch.CEILING, 1000, true).with(Watch.GUST, 20, false);
+            }
+        });
+        Sync sync = new Sync(store, f, f, 0);
+        final List<String> alerts = new ArrayList<>();
+        sync.setListener(new Sync.Listener() {
+            @Override
+            public void onChanged() {
+            }
+
+            @Override
+            public void onAlert(String id, String text) {
+                alerts.add(id + " " + text);
+            }
+        });
+        sync.refreshAll();
+        assertTrue("nothing forecast: " + alerts, alerts.isEmpty());
+
+        f.now += 6 * 3600;
+        f.tafBody = "2512/2612 18010KT P6SM OVC008";
+        sync.refreshAll();
+        assertEquals(1, alerts.size());
+        assertTrue(alerts.get(0), alerts.get(0).startsWith("CYWG TAF CYWG: CEILING OVC008 NOW"));
+        sync.refreshAll();
+        f.now += 3600;
+        sync.refreshAll();
+        assertEquals("the same forecast is not announced twice", 1, alerts.size());
+
+        f.now += 5 * 3600;
+        f.tafBody = "2512/2612 18010G25KT P6SM OVC008";
+        sync.refreshAll();
+        assertEquals("a further target is", 2, alerts.size());
+        assertTrue(alerts.get(1), alerts.get(1).contains("GUST 18010G25KT") && !alerts.get(1).contains("CEILING"));
+
+        f.now += 6 * 3600;
+        f.tafBody = "2512/2612 18010KT P6SM SKC";
+        sync.refreshAll();
+        f.now += 6 * 3600;
+        f.tafBody = "2512/2612 18010KT P6SM BKN005";
+        sync.refreshAll();
+        assertEquals("and again once it had gone away", 3, alerts.size());
+
+        store.update("CYWG", new Store.Change() {
+            @Override
+            public void apply(Station.Edit e) {
+                e.watch = e.watch.withOn(false);
+            }
+        });
+        f.now += 6 * 3600;
+        f.tafBody = "2512/2612 18010G40KT 1/4SM VV001";
+        sync.refreshAll();
+        assertEquals("a watch that is off says nothing", 3, alerts.size());
+    }
+
+    @Test
+    public void areaReportsAreKeptAsHistoryOnceTheyAreNoLongerListed() throws Exception {
+        FakeFeeds f = new FakeFeeds();
+        f.step.put("CYWG", 3600L);
+        Store store = newStore();
+        store.add(Station.create("CYWG", "", null));
+        Sync sync = new Sync(store, f, f, 0);
+        f.area = "{\"data\":[{\"type\":\"pirep\",\"pk\":\"1\",\"startValidity\":\"" + iso(f.now - 600)
+                + "\",\"endValidity\":\"None\",\"text\":\"UA /OV YWG /TM 1750 /FL060 /TP C172 /TB LGT=\"}]}";
+        sync.refreshAll();
+        Station s = store.get("CYWG");
+        assertEquals(1, s.area.size());
+        assertEquals(Area.PIREP, s.area.get(0).kind);
+        assertEquals("UA /OV YWG /TM 1750 /FL060 /TP C172 /TB LGT", s.area.get(0).raw);
+        assertEquals(s.areaAt, s.area.get(0).lastSeen);
+
+        f.now += 3 * 3600;
+        f.area = "{\"data\":[{\"type\":\"sigmet\",\"pk\":\"2\",\"startValidity\":\"" + iso(f.now - 60)
+                + "\",\"endValidity\":\"" + iso(f.now + 4 * 3600) + "\",\"text\":\"WSCN03 CWAO 281800\\nSIGMET A1 VALID\"}]}";
+        sync.refreshAll();
+        s = store.get("CYWG");
+        assertEquals(2, s.area.size());
+        assertEquals("newest first", Area.SIGMET, s.area.get(0).kind);
+        assertEquals(s.areaAt, s.area.get(0).lastSeen);
+        assertTrue("the pilot report is history now", s.area.get(1).lastSeen < s.areaAt);
+
+        f.now += 8 * 86400;
+        f.area = null;
+        sync.refreshAll();
+        assertTrue("gone after a week", store.get("CYWG").area.isEmpty());
+    }
+
+    private static String iso(long sec) {
+        return LocalDateTime.ofEpochSecond(sec, 0, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
     }
 }

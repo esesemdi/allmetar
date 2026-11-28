@@ -46,7 +46,28 @@ public final class App {
             final Context app = c.getApplicationContext();
             sync = new Sync(store(app), new HttpFetcher(USER_AGENT, 10000, 20000),
                     () -> System.currentTimeMillis() / 1000L, 150);
-            sync.setListener(() -> notifyChanged(app));
+            sync.setListener(new Sync.Listener() {
+                @Override
+                public void onChanged() {
+                    notifyChanged(app);
+                }
+
+                @Override
+                public void onAlert(String id, String text) {
+                    Alerts.post(app, id, text);
+                }
+            });
+            sync.setNearby(s -> {
+                double[] at = s.position();
+                if (at == null) {
+                    return null;
+                }
+                try {
+                    return AirportIndex.windSites(airports(app), at[0], at[1], 10, 320);
+                } catch (IOException e) {
+                    return null;
+                }
+            });
         }
         return sync;
     }
@@ -128,6 +149,38 @@ public final class App {
             }
         }
         return airports;
+    }
+
+    private static java.util.Map<String, AirportIndex.Entry> byId;
+    private static boolean readingEntries;
+
+    /**
+     * The bundled entry of an aerodrome (position, magnetic variation), or null. The list is read
+     * in the background the first time; until then this is null and listeners hear when it is there.
+     */
+    public static synchronized AirportIndex.Entry entry(Context c, String id) {
+        if (byId != null) {
+            return byId.get(id);
+        }
+        if (!readingEntries) {
+            readingEntries = true;
+            final Context app = c.getApplicationContext();
+            new Thread(() -> {
+                java.util.Map<String, AirportIndex.Entry> map = new java.util.HashMap<>();
+                try {
+                    for (AirportIndex.Entry e : airports(app)) {
+                        map.put(e.id, e);
+                    }
+                } catch (IOException | RuntimeException e) {
+                    // stays empty: variation is simply unknown
+                }
+                synchronized (App.class) {
+                    byId = map;
+                }
+                notifyChanged(app);
+            }, "aerodrome-list").start();
+        }
+        return null;
     }
 
     /** Full bundled record for one aerodrome, or null. Use off the main thread. */

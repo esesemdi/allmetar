@@ -2,38 +2,75 @@ package io.github.esesemdi.allmetar;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
+import java.util.Locale;
 
+import io.github.esesemdi.allmetar.core.Category;
 import io.github.esesemdi.allmetar.core.Metar;
 import io.github.esesemdi.allmetar.core.Station;
 import io.github.esesemdi.allmetar.core.Store;
 import io.github.esesemdi.allmetar.core.Sync;
-import io.github.esesemdi.allmetar.core.Watch;
 
-/** The list of saved locations, each with its current METAR. */
+/**
+ * The home screen, in two sections: INFORMATION (the saved locations, each with its current METAR)
+ * and TOOLS (the flight computer). The name in the top left corner alternates between the app's
+ * name and the section's; a tap on it moves to the other section.
+ */
 public final class MainActivity extends Activity {
     /** Refresh on opening the app when the data is older than this (seconds). */
     static final long STALE_AFTER = 10 * 60;
     /** A METAR older than this is flagged as old (seconds). */
     static final long OLD_METAR = 2 * 3600 + 15 * 60;
 
+    private static final String PREFS = "main";
+    private static final String KEY_SECTION = "section";
+    private static final String[] SECTIONS = {"INFORMATION", "TOOLS"};
+    private static final long ALTERNATE_MS = 3000;
+    private static final long FADE_MS = 400;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TextView brand;
+    private TextView addButton;
+    private View information;
+    private View tools;
+    private View footer;
     private LinearLayout list;
     private TextView status;
-    private TextView watchButton;
+    private int section;
+    /** True while the corner shows the section's name instead of the app's. */
+    private boolean showingSection;
     private final Runnable onChange = this::render;
+    private final Runnable alternate = new Runnable() {
+        @Override
+        public void run() {
+            brand.animate().alpha(0f).setDuration(FADE_MS).withEndAction(() -> {
+                showingSection = !showingSection;
+                brand.setText(showingSection ? SECTIONS[section] : "ALLMETAR");
+                brand.animate().alpha(1f).setDuration(FADE_MS).start();
+            }).start();
+            handler.postDelayed(this, ALTERNATE_MS);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        section = Math.max(0, Math.min(getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_SECTION, 0),
+                SECTIONS.length - 1));
 
         LinearLayout root = Ui.column(this);
         root.setBackgroundColor(Ui.BG);
@@ -41,35 +78,88 @@ public final class MainActivity extends Activity {
 
         LinearLayout bar = Ui.row(this);
         bar.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        TextView title = Ui.text(this, "ALLMETAR", 15, Ui.FG, false);
-        title.setLetterSpacing(0.3f);
-        Ui.oneLine(title);
-        bar.addView(title, Ui.weighted());
-        watchButton = Ui.action(this, "WATCH", v -> startActivity(new Intent(this, WatchActivity.class)));
-        bar.addView(watchButton);
-        TextView addButton = Ui.action(this, "+", v -> add());
+        brand = Ui.text(this, "ALLMETAR", 15, Ui.FG, false);
+        brand.setLetterSpacing(0.3f);
+        Ui.oneLine(brand);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand.setMinHeight(Ui.dp(this, 48));
+        brand.setContentDescription("Switch section");
+        brand.setOnClickListener(v -> show((section + 1) % SECTIONS.length, true));
+        bar.addView(brand, Ui.weighted());
+        addButton = Ui.action(this, "+", v -> add());
         addButton.setTextSize(24);
         addButton.setContentDescription("Add location");
         bar.addView(addButton);
         root.addView(bar, Ui.fill());
         root.addView(Ui.divider(this));
 
+        FrameLayout body = new FrameLayout(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         list = Ui.column(this);
         scroll.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(new PullRefreshLayout(this, scroll, () -> refresh(true)),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        information = new PullRefreshLayout(this, scroll, () -> refresh(true));
+        body.addView(information, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        tools = toolsMenu();
+        body.addView(tools, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        root.addView(Ui.divider(this));
+        LinearLayout foot = Ui.column(this);
+        foot.addView(Ui.divider(this));
         status = Ui.text(this, "", 11, Ui.DIM, false);
         status.setLetterSpacing(0.1f);
         status.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
-        root.addView(status, Ui.fill());
+        foot.addView(status, Ui.fill());
+        footer = foot;
+        root.addView(foot, Ui.fill());
 
         setContentView(root);
+        show(section, false);
         Scheduler.ensure(this);
+    }
+
+    /** The flight computer's menu. */
+    private View toolsMenu() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout column = Ui.column(this);
+        column.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 32));
+        String group = null;
+        for (final String[] entry : Tools.menu()) {
+            if (!entry[0].equals(group)) {
+                group = entry[0];
+                column.addView(Ui.heading(this, group));
+            }
+            TextView item = Ui.text(this, entry[2], 15, Ui.FG, false);
+            item.setPadding(0, Ui.dp(this, 13), 0, Ui.dp(this, 13));
+            Ui.ripple(item);
+            item.setOnClickListener(v -> ToolActivity.open(this, entry[1]));
+            column.addView(item, Ui.fill());
+            column.addView(Ui.divider(this));
+        }
+        scroll.addView(column, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private void show(int index, boolean byUser) {
+        section = index;
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_SECTION, section).apply();
+        information.setVisibility(section == 0 ? View.VISIBLE : View.GONE);
+        footer.setVisibility(section == 0 ? View.VISIBLE : View.GONE);
+        addButton.setVisibility(section == 0 ? View.VISIBLE : View.INVISIBLE);
+        tools.setVisibility(section == 1 ? View.VISIBLE : View.GONE);
+        if (byUser) {
+            // say where we are now, then go back to alternating
+            handler.removeCallbacks(alternate);
+            brand.animate().cancel();
+            brand.setAlpha(1f);
+            showingSection = true;
+            brand.setText(SECTIONS[section]);
+            handler.postDelayed(alternate, ALTERNATE_MS);
+        }
     }
 
     @Override
@@ -78,11 +168,16 @@ public final class MainActivity extends Activity {
         App.addListener(onChange);
         render();
         refresh(false);
+        handler.removeCallbacks(alternate);
+        handler.postDelayed(alternate, ALTERNATE_MS);
     }
 
     @Override
     protected void onStop() {
         App.removeListener(onChange);
+        handler.removeCallbacks(alternate);
+        brand.animate().cancel();
+        brand.setAlpha(1f);
         super.onStop();
     }
 
@@ -109,8 +204,6 @@ public final class MainActivity extends Activity {
     private void render() {
         Store store = App.store(this);
         List<Station> stations = store.stations();
-        Watch watch = store.watch();
-        watchButton.setTextColor(watch.active() ? ReportStyle.YELLOW : Ui.DIM);
         long now = App.now();
         list.removeAllViews();
 
@@ -129,23 +222,24 @@ public final class MainActivity extends Activity {
             }
             LinearLayout item = Ui.column(this);
             int pad = Ui.dp(this, 16);
-            item.setPadding(pad, Ui.dp(this, 14), pad, Ui.dp(this, 14));
+            item.setPadding(pad, Ui.dp(this, 24), pad, Ui.dp(this, 24));
             Ui.ripple(item);
 
+            Metar m = s.latestMetar();
             LinearLayout head = Ui.row(this);
             TextView id = Ui.text(this, s.id, 17, Ui.FG, true);
             id.setTypeface(id.getTypeface(), android.graphics.Typeface.BOLD);
             head.addView(id, Ui.wrap());
+            head.addView(Ui.dot(this, m == null ? Category.UNKNOWN : Category.ofMetar(m.raw), !s.near.isEmpty()));
             TextView name = Ui.oneLine(Ui.text(this, s.name, 12, Ui.DIM, false));
             name.setPadding(Ui.dp(this, 10), 0, 0, 0);
             head.addView(name, Ui.weighted());
             item.addView(head, Ui.fill());
 
-            Metar m = s.latestMetar();
             CharSequence body;
             int color = Ui.FG;
             if (m != null) {
-                body = ReportStyle.metar(m.raw, watch);
+                body = ReportStyle.metar(m.raw, s.watch);
             } else if (s.metarAt == 0) {
                 body = s.wxError != null ? "Not loaded yet" : "Loading…";
                 color = Ui.DIM;
@@ -153,8 +247,14 @@ public final class MainActivity extends Activity {
                 body = "No METAR reported";
                 color = Ui.DIM;
             }
+            if (m != null && !s.near.isEmpty()) {
+                TextView from = Ui.text(this, "NEAREST REPORT  ·  " + s.near + "  " + s.nearInfo, 11, Ui.DIM, false);
+                from.setLetterSpacing(0.1f);
+                from.setPadding(0, Ui.dp(this, 8), 0, 0);
+                item.addView(from, Ui.fill());
+            }
             TextView raw = Ui.text(this, body, 13, color, true);
-            raw.setPadding(0, Ui.dp(this, 6), 0, 0);
+            raw.setPadding(0, Ui.dp(this, m != null && !s.near.isEmpty() ? 2 : 8), 0, 0);
             item.addView(raw, Ui.fill());
 
             if (m != null && now - m.obs > OLD_METAR) {
@@ -179,7 +279,7 @@ public final class MainActivity extends Activity {
         if (Sync.isBusy()) {
             sb.append("UPDATING…");
         } else if (problem != null) {
-            sb.append("! UPDATE FAILED: ").append(problem.toUpperCase(java.util.Locale.US));
+            sb.append("! UPDATE FAILED: ").append(problem.toUpperCase(Locale.US));
             if (last > 0) {
                 sb.append("  ·  DATA FROM ").append(Ui.dayHm(last));
             }
@@ -197,14 +297,17 @@ public final class MainActivity extends Activity {
     }
 
     private void menu(final Station s) {
-        final String[] items = {"Move up", "Move down", "Remove"};
+        final String[] items = {"Weather watch", "Move up", "Move down", "Remove"};
         new AlertDialog.Builder(this)
                 .setTitle(s.id)
                 .setItems(items, (d, which) -> {
                     Store store = App.store(this);
                     if (which == 0) {
-                        store.move(s.id, -1);
+                        startActivity(new Intent(this, WatchActivity.class).putExtra(WatchActivity.EXTRA_ID, s.id));
+                        return;
                     } else if (which == 1) {
+                        store.move(s.id, -1);
+                    } else if (which == 2) {
                         store.move(s.id, 1);
                     } else {
                         store.remove(s.id);

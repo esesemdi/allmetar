@@ -98,6 +98,60 @@ type_into() { # type_into INDEX TEXT: focus the INDEX-th text box on screen and 
   adb shell input text "$2"
   sleep 1
 }
+# fill_fields V1 V2 ...: types into the first text box, then moves on with TAB for each further value
+# ("-" skips a box); the keyboard is put away at the end
+fill_fields() {
+  tap class android.widget.EditText - 0 || return 1
+  sleep 1.5
+  local first=1 v
+  for v in "$@"; do
+    if [ "$first" = 0 ]; then adb shell input keyevent 61; sleep 0.6; fi
+    first=0
+    if [ "$v" != "-" ]; then adb shell input text "$v"; sleep 0.6; fi
+  done
+  adb shell input keyevent 4
+  sleep 1.5
+}
+# type_at DESC TEXT: types into the text box with that label and puts the keyboard away
+type_at() {
+  tap content-desc "$1" EditText || return 1
+  sleep 1.5
+  adb shell input text "$2"
+  sleep 0.8
+  adb shell input keyevent 4
+  sleep 1.5
+}
+# tap_if ATTR VALUE [CLASS] [INDEX]: taps the node when it is there; its absence is not a problem
+tap_if() {
+  local xy
+  if xy=$(find_xy "$@"); then
+    adb shell input tap $xy
+    echo "tap $* -> $xy"
+    return 0
+  fi
+  return 1
+}
+long_press() { # long_press ATTR VALUE [CLASS]
+  local xy
+  if xy=$(find_xy "$@"); then
+    adb shell input swipe $xy $xy 900
+    return 0
+  fi
+  echo "NOT FOUND for long press: $*" | tee -a "$OUT/problems.txt"
+  return 1
+}
+open_tool() { # open_tool TITLE: from the tools menu
+  scroll_to text "$1" || { echo "TOOL NOT IN MENU: $1" | tee -a "$OUT/problems.txt"; return 1; }
+  tap text "$1" || return 1
+  sleep 2
+}
+back_to_menu() {
+  adb shell input keyevent 4
+  sleep 2
+  # back at the top of the menu
+  adb shell input swipe 540 900 540 1900 200; adb shell input swipe 540 900 540 1900 200
+  sleep 1
+}
 add_station() {
   tap content-desc "Add location" || return 1
   sleep 3
@@ -121,15 +175,30 @@ sleep 25
 shot list-one
 add_station KGFK
 add_station CKK7
-sleep 30
+sleep 35
 shot list-three
+# the name in the corner alternates with the section's every three seconds
+sleep 2
+shot corner-a
+sleep 3
+shot corner-b
 
-# --- weather watch: on, visibility at or above 1 SM (nearly every report meets it; LIFR stays red)
-tap text WATCH
+# --- weather watch of one location: on (asks for notifications), visibility at or above 1 SM
+long_press text CYWG TextView
+sleep 2
+shot menu
+tap text "Weather watch"
 sleep 2
 shot watch-off
 tap text "WATCH IS OFF"
-sleep 1
+sleep 3
+shot watch-permission
+if tap_if text "Allow"; then
+  sleep 2
+else
+  echo "no notification permission dialog; granting it directly" | tee -a "$OUT/notes.txt"
+  adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+fi
 tap text VISIBILITY
 sleep 2
 tap text "At or above"
@@ -143,20 +212,18 @@ adb shell input keyevent 4
 sleep 2
 shot list-with-watch
 
-# --- Canadian aerodrome: view, edit, own fields, decode
+# --- Canadian aerodrome: now, daylight, edit, own fields
 tap text CYWG TextView
 sleep 4
 tap text AERODROME
 sleep 2
 shot cywg-aerodrome
+adb shell input swipe 540 1700 540 900 400; sleep 1
+shot cywg-aerodrome-2
+adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200; sleep 2
 tap text "EDIT AERODROME DATA"
 sleep 2
 shot edit-mode
-tap text ATIS TextView
-sleep 2
-shot edit-frequency-dialog
-tap text "~cancel"
-sleep 1
 tap text "+ ADD FREQUENCY"
 sleep 2
 type_into 0 "FBO"
@@ -164,22 +231,17 @@ type_into 1 "122.95"
 shot add-frequency-dialog
 tap text "~save"
 sleep 2
-adb shell input swipe 540 1900 540 700 400; sleep 1
-shot edit-mode-lower
-tap text "+ ADD FIELD"
-sleep 2
-type_into 0 "Circuit"
-type_into 1 "Left%shand,%s1000%sft%sAGL"
-shot add-field-dialog
-tap text "~save"
-sleep 2
-shot edit-mode-with-field
+if scroll_to text "+ ADD FIELD"; then
+  tap text "+ ADD FIELD"
+  sleep 2
+  type_into 0 "Circuit"
+  type_into 1 "Left%shand,%s1000%sft%sAGL"
+  tap text "~save"
+  sleep 2
+  shot edit-mode-with-field
+fi
 adb shell input keyevent 4
 sleep 2
-tap text METAR; sleep 1; tap text AERODROME; sleep 2
-shot aerodrome-after-editing
-adb shell input swipe 540 1900 540 700 400; sleep 1
-shot aerodrome-after-editing-2
 
 # --- chart pack: import made-up drawings through the system file picker
 python3 tools/make_test_pack.py allmetar-test-charts.zip
@@ -189,31 +251,27 @@ sleep 3
 adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200
 sleep 2
 if scroll_to text "IMPORT CFS CHARTS"; then
-  shot charts-not-imported
   tap text "IMPORT CFS CHARTS"
   sleep 5
-  shot file-picker
   if pick_file allmetar-test-charts.zip; then
-    sleep 2
-    shot charts-just-picked
-    sleep 6
+    sleep 8
     shot charts-imported
     if scroll_to content-desc "AERODROME SKETCH"; then
       adb shell input swipe 540 1500 540 1100 300; sleep 1
       shot chart-sketch
+      # a refresh redraws the page; the chart has to stay where it is
+      adb shell cmd jobscheduler run -f $PKG 1 > /dev/null 2>&1
+      sleep 0.4
+      shot chart-while-refreshing-1
+      shot chart-while-refreshing-2
+      shot chart-while-refreshing-3
+      sleep 12
+      shot chart-after-refresh
       tap content-desc "AERODROME SKETCH"
       sleep 3
       shot chart-fullscreen
-      adb shell 'input tap 540 1300 & sleep 0.12; input tap 540 1300; wait'
-      sleep 2
-      shot chart-zoomed
-      tap text ROTATE
-      sleep 2
-      shot chart-rotated
       adb shell input keyevent 4
       sleep 2
-      adb shell input swipe 540 1800 540 600 400; sleep 1
-      shot chart-procedures
     else
       echo "CHART NOT SHOWN AFTER IMPORT" | tee -a "$OUT/problems.txt"
     fi
@@ -228,58 +286,49 @@ press_in text "~Q) CZ" 230 92
 sleep 2
 shot decode-notam-qualifier
 tap text AERODROME; sleep 1
-press_in text "~Q) CZ" 60 182
-sleep 2
-shot decode-notam-word
-tap text METAR
-sleep 2
-shot cywg-metar
-press_in text "~KT " 330 46
-sleep 2
-shot decode-metar-wind
-tap text METAR; sleep 1
-press_in text "~KT " 60 46
-sleep 2
-shot decode-metar-station
-tap text METAR; sleep 1
-press_in text "~KT " 480 46
-sleep 2
-shot decode-metar-third
-tap text METAR; sleep 1
-press_in text "~KT " 200 92
-sleep 2
-shot decode-metar-second-line
-adb shell input swipe 540 1900 540 600 400; sleep 1
-shot cywg-metar-history
-adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; sleep 1
-shot cywg-metar-history-end
-swipe_left
-sleep 6
-shot swiped-to-taf
-adb shell input swipe 540 900 540 1700 200; adb shell input swipe 540 900 540 1700 200; sleep 1
-shot cywg-taf
-press_in text "~KT " 40 46
-sleep 2
-shot decode-taf-first
-tap text TAF; sleep 1
-press_in text "~KT " 120 137
+
+# --- WX: TAF on top, then METARs and area reports newest first, history folded away
+tap text WX
+sleep 3
+shot cywg-wx
+press_in text '/TAF (AMD |COR )?CYWG[\s\S]*' 120 137
 sleep 2
 shot decode-taf-change-group
-tap text TAF
-sleep 1
+tap text WX; sleep 1
+if xy=$(find_xy text '/(METAR |SPECI )?CYWG \d{6}Z .*' TextView); then
+  press_in text '/(METAR |SPECI )?CYWG \d{6}Z .*' 330 46
+  sleep 2
+  shot decode-metar-wind
+  tap text WX; sleep 1
+else
+  echo "NO METAR LINE ON THE WX PAGE" | tee -a "$OUT/problems.txt"
+fi
+adb shell input swipe 540 1800 540 800 400; sleep 1
+shot cywg-wx-2
+if scroll_to content-desc "Open history"; then
+  shot cywg-history-closed
+  tap content-desc "Open history"
+  sleep 2
+  adb shell input swipe 540 1700 540 900 400; sleep 1
+  shot cywg-history-open
+  adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; sleep 1
+  shot cywg-history-further
+else
+  echo "NO HISTORY FOLD" | tee -a "$OUT/problems.txt"
+fi
 
-# --- radar and GFA under the TAF
+# --- GFA: radar, charts, upper winds
+swipe_left
+sleep 6
+shot swiped-to-gfa
+adb shell input swipe 540 900 540 1700 200; adb shell input swipe 540 900 540 1700 200; sleep 4
 if scroll_to content-desc "Radar"; then
-  adb shell input swipe 540 1700 540 1450 400; sleep 5
+  sleep 4
   shot cywg-radar
   tap text RAIN; sleep 6
   shot cywg-radar-rain
-  tap text SNOW; sleep 4
   tap content-desc "Radar"; sleep 3
   shot radar-fullscreen
-  adb shell 'input tap 540 1200 & sleep 0.12; input tap 540 1200; wait'
-  sleep 2
-  shot radar-zoomed
   adb shell input keyevent 4
   sleep 2
 else
@@ -291,73 +340,168 @@ if scroll_to content-desc "GFA"; then
   shot cywg-gfa
   tap text "ICING & TURB"; sleep 6
   shot cywg-gfa-turb
-  tap text '/\d\d \d\dZ' TextView 1; sleep 6
-  shot cywg-gfa-next-time
-  tap content-desc "GFA"; sleep 3
-  shot gfa-fullscreen
-  adb shell input keyevent 4
-  sleep 2
 else
   echo "NO GFA PICTURE" | tee -a "$OUT/problems.txt"
   shot no-gfa
+fi
+if scroll_to text "UPPER WINDS"; then
+  adb shell input swipe 540 1700 540 800 300; sleep 2
+  shot cywg-upper-winds
+  if tap_if text '/\d\d \d\dZ' TextView 1; then sleep 2; shot cywg-upper-winds-next; fi
+else
+  echo "NO UPPER WINDS SECTION" | tee -a "$OUT/problems.txt"
 fi
 
 # --- swipe back through the tabs; pull down to refresh inside a location
 swipe_right
 sleep 2
-shot swiped-to-metar
+shot swiped-to-wx
 swipe_right
 sleep 2
 shot swiped-to-aerodrome
 swipe_left
 sleep 2
-shot swiped-forward-to-metar
 adb shell input swipe 540 900 540 1800 200; adb shell input swipe 540 900 540 1800 200
 sleep 1
-# hold the pull so the screenshot shows it, then let go
 adb shell input swipe 540 700 540 1700 2500 &
 sleep 1.6
 shot pulling-to-refresh
 wait
+sleep 12
+tap text WATCH
+sleep 2
+shot watch-from-location
+adb shell input keyevent 4
 sleep 1
-shot pulled-to-refresh-location
-sleep 10
 adb shell input keyevent 4
 sleep 2
 
-# --- US aerodrome (no in-app NOTAMs) and one without weather reports
+# --- US aerodrome (no in-app NOTAMs, no upper winds) and a strip without its own reports
 tap text KGFK TextView
 sleep 3
 tap text AERODROME
 sleep 2
-adb shell input swipe 540 1900 540 900 400; sleep 1
 shot kgfk-aerodrome
-tap text TAF
+tap text WX
+sleep 6
+shot kgfk-wx
+adb shell input swipe 540 1800 540 700 400; sleep 1
+shot kgfk-wx-2
+tap text GFA
 sleep 8
-shot kgfk-taf
-if scroll_to content-desc "GFA"; then
-  adb shell input swipe 540 1700 540 1300 300; sleep 6
-  shot kgfk-radar-gfa
-  tap text SURFACE; sleep 6
-  tap text "+9H"; sleep 6
-  adb shell input swipe 540 1700 540 1200 300; sleep 2
-  shot kgfk-gfa-surface
-else
-  echo "NO US GFA" | tee -a "$OUT/problems.txt"
-  shot kgfk-no-gfa
-fi
+shot kgfk-gfa
+if scroll_to text "UPPER WINDS"; then shot kgfk-gfa-end; fi
 adb shell input keyevent 4
 sleep 2
 tap text CKK7 TextView
 sleep 3
-tap text METAR
-sleep 2
-shot ckk7-metar
+tap text WX
+sleep 3
+shot ckk7-wx
 tap text AERODROME
 sleep 2
 shot ckk7-aerodrome
 adb shell input keyevent 4
 sleep 2
+
+# --- TOOLS: the flight computer
+tap content-desc "Switch section"
+sleep 2
+shot tools-menu
+adb shell input swipe 540 1900 540 900 400; sleep 1
+shot tools-menu-2
+adb shell input swipe 540 900 540 1900 200; adb shell input swipe 540 900 540 1900 200; sleep 1
+
+if open_tool "Pressure and density altitude"; then
+  shot tool-altitude-empty
+  tap text "USE A LOCATION"; sleep 2
+  shot tool-pick-location
+  tap text "~CYWG  "; sleep 2
+  shot tool-altitude
+  back_to_menu
+fi
+if open_tool "Runway wind components"; then
+  tap text "USE A LOCATION"; sleep 2
+  tap text "~CYWG  "; sleep 2
+  shot tool-runway-picker
+  tap_if text "36" || tap_if text "31" || echo "NO RUNWAY PICKER" | tee -a "$OUT/problems.txt"
+  sleep 2
+  shot tool-runway-wind
+  back_to_menu
+fi
+if open_tool "Heading and groundspeed"; then
+  fill_fields 270 100 320 25 3
+  shot tool-heading
+  back_to_menu
+fi
+if open_tool "True airspeed"; then
+  fill_fields 95 6500 -5
+  shot tool-true-airspeed
+  back_to_menu
+fi
+if open_tool "Time, speed, distance"; then
+  fill_fields 87 105
+  shot tool-time
+  back_to_menu
+fi
+if open_tool "Top of descent"; then
+  fill_fields 5500 500 110
+  shot tool-descent
+  back_to_menu
+fi
+if open_tool "Weight and balance"; then
+  shot tool-balance-empty
+  type_at "Weight of Empty aircraft" 1120
+  type_at "Arm of Empty aircraft" 32.5
+  type_at "Weight of Front seats" 340
+  type_at "Arm of Front seats" 39
+  type_at "Weight of Fuel" 150
+  type_at "Arm of Fuel" 42.2
+  if scroll_to content-desc "Maximum weight" EditText; then
+    type_at "Maximum weight" 1670
+    type_at "Forward CG limit" 31
+    type_at "Aft CG limit" 36.5
+  fi
+  adb shell input swipe 540 1700 540 700 400; sleep 1
+  shot tool-balance
+  back_to_menu
+fi
+if open_tool "Trip planner"; then
+  fill_fields 105 6.1
+  tap text "+ ADD LEG"; sleep 2
+  tap class android.widget.EditText - 0; sleep 1.5
+  adb shell input text "CYWG"; sleep 0.6
+  adb shell input keyevent 61; sleep 0.6
+  adb shell input text "CYBR"; sleep 0.6
+  adb shell input keyevent 4; sleep 1.5
+  tap text "LOOK UP DISTANCE AND COURSE"; sleep 2
+  shot trip-leg-looked-up
+  if scroll_to content-desc "Altitude" EditText; then
+    type_at "Altitude" 4500
+    if scroll_to text "USE THE UPPER WINDS"; then
+      tap text "USE THE UPPER WINDS"; sleep 3
+      shot trip-leg-winds
+    fi
+  fi
+  tap text "~save"; sleep 2
+  shot tool-trip
+  back_to_menu
+fi
+if open_tool "Holding entry"; then
+  fill_fields 270 140
+  shot tool-hold
+  tap text LEFT; sleep 1
+  shot tool-hold-left
+  back_to_menu
+fi
+if open_tool "Unit conversions"; then
+  fill_fields 100
+  shot tool-conversions
+  back_to_menu
+fi
+tap content-desc "Switch section"
+sleep 2
+shot back-in-information
 
 # --- background job: state, forced run
 adb shell dumpsys jobscheduler > "$OUT/jobs-before.txt" 2>&1
@@ -375,24 +519,49 @@ sleep 5
 pull_down
 sleep 12
 shot offline
-adb shell dumpsys jobscheduler | grep "JobStatus{.*$PKG" > "$OUT/jobs-while-offline.txt" 2>&1
+# A location added now has no TAF yet. Its watch has to speak up once the forecast arrives.
+add_station CYQR
+sleep 3
+if long_press text CYQR TextView; then
+  sleep 2
+  tap text "Weather watch"; sleep 2
+  tap text "WATCH IS OFF"; sleep 2
+  tap_if text "Allow" && sleep 2
+  tap text VISIBILITY; sleep 2
+  tap text "At or above"; sleep 1
+  type_into 0 "1"
+  tap text "~save"; sleep 2
+  shot watch-set-offline
+  adb shell input keyevent 4
+  sleep 2
+fi
 adb shell svc wifi enable; adb shell svc data enable
 # no tap here: the app should update by itself once the connection is back
 sleep 100
 shot online-again-automatic
-adb shell dumpsys jobscheduler | grep "JobStatus{.*$PKG" > "$OUT/jobs-back-online.txt" 2>&1
 pull_down
-sleep 15
+sleep 25
 shot online-again
-
-# --- long-press menu
-dump
-if xy=$(python3 tools/ui_find.py ui.xml text KGFK TextView); then
-  adb shell input swipe $xy $xy 900
-  sleep 2
-  shot menu
+adb shell dumpsys notification --noredact 2> /dev/null | grep -B2 -A12 "pkg=$PKG" | cut -c1-300 | head -60 > "$OUT/notification.txt"
+adb shell cmd statusbar expand-notifications
+sleep 3
+shot notification
+if tap text "~CYQR weather watch"; then
+  sleep 4
+  shot opened-from-notification
   adb shell input keyevent 4
-  sleep 1
+  sleep 2
+else
+  echo "NO WATCH NOTIFICATION" | tee -a "$OUT/problems.txt"
+  adb shell cmd statusbar collapse
+  sleep 2
+fi
+if long_press text CYQR TextView; then
+  sleep 2
+  tap text "Weather watch"; sleep 2
+  shot watch-with-forecast
+  adb shell input keyevent 4
+  sleep 2
 fi
 
 # --- widget: location picker, then try to place it on the home screen

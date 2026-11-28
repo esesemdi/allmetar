@@ -17,6 +17,8 @@ public final class Decode {
     public static final int METAR = 0;
     public static final int TAF = 1;
     public static final int NOTAM = 2;
+    /** SIGMETs, AIRMETs and pilot reports. */
+    public static final int AREA = 3;
 
     private Decode() {
     }
@@ -46,6 +48,8 @@ public final class Decode {
                     return taf(words, index);
                 case NOTAM:
                     return notam(words, index);
+                case AREA:
+                    return area(words, index);
                 default:
                     return null;
             }
@@ -651,6 +655,278 @@ public final class Decode {
             return one(i, m.group(1) + "% probability of the conditions that follow.");
         }
         return conditions(w, i, false);
+    }
+
+    // ================================================================ SIGMET, AIRMET, PIREP
+
+    private static final java.util.Map<String, String> AREA_WORDS = new java.util.HashMap<>();
+    private static final java.util.Map<String, String> PIREP_FIELDS = new java.util.HashMap<>();
+
+    static {
+        String[] words = {
+                "UA", "Routine pilot report",
+                "UUA", "Urgent pilot report",
+                "PIREP", "Pilot report",
+                "SIGMET", "SIGMET: a warning of weather that is hazardous to all aircraft",
+                "AIRMET", "AIRMET: a notice of weather that may affect flight, short of SIGMET strength",
+                "G-AIRMET", "Graphical AIRMET: a forecast area of weather that may affect flight (US)",
+                "CONVECTIVE", "Convective: about thunderstorms",
+                "VALID", "The period it applies to follows",
+                "UNTIL", "Until",
+                "FIR", "Flight information region",
+                "TURB", "Turbulence",
+                "ICG", "Icing",
+                "ICE", "Icing",
+                "MTW", "Mountain waves",
+                "LLWS", "Low-level wind shear",
+                "TS", "Thunderstorms",
+                "TSGR", "Thunderstorms with hail",
+                "SQL", "Squall line",
+                "SQLN", "Squall line",
+                "EMBD", "Embedded in cloud layers, so they can't be seen",
+                "OBSC", "Obscured by haze, smoke or darkness",
+                "FRQ", "Frequent: little or no separation between the storms",
+                "ISOLD", "Isolated",
+                "OCNL", "Occasional",
+                "LGT", "Light",
+                "MDT", "Moderate",
+                "MOD", "Moderate",
+                "SEV", "Severe",
+                "EXTRM", "Extreme",
+                "NEG", "None met",
+                "NIL", "None",
+                "SMTH", "Smooth",
+                "CAT", "Clear air turbulence",
+                "CHOP", "Chop: rhythmic bumps",
+                "RIME", "Rime ice: rough, milky, brittle",
+                "CLR", "Clear ice: smooth and glassy",
+                "MXD", "Mixed rime and clear ice",
+                "TRACE", "Trace: barely perceptible",
+                "FZLVL", "Freezing level",
+                "FZL", "Freezing level",
+                "TOPS", "Cloud tops",
+                "TOP", "Cloud top",
+                "BASES", "Cloud bases",
+                "BASE", "Cloud base",
+                "SKC", "Sky clear",
+                "FEW", "Few clouds",
+                "SCT", "Scattered cloud",
+                "BKN", "Broken cloud",
+                "OVC", "Overcast",
+                "IMC", "In cloud or below visual minima",
+                "VMC", "Visual conditions",
+                "OBS", "Observed",
+                "FCST", "Forecast",
+                "WTN", "Within",
+                "WI", "Within",
+                "LINE", "A line between the points that follow",
+                "AREA", "An area",
+                "BOUNDED", "Bounded by the points that follow",
+                "FROM", "From",
+                "QS", "Quasi-stationary: hardly moving",
+                "STNR", "Stationary",
+                "MOV", "Moving",
+                "MOVG", "Moving",
+                "NC", "No change in intensity",
+                "WKN", "Weakening",
+                "WKNG", "Weakening",
+                "INTSF", "Intensifying",
+                "INTSFYG", "Intensifying",
+                "CNCL", "Cancelled",
+                "CNL", "Cancelled",
+                "RMK", "Remarks follow",
+                "POSS", "Possible",
+                "DURC", "During the climb",
+                "DURD", "During the descent",
+                "UNKN", "Unknown",
+                "IFR", "Ceilings below 1,000 ft or visibility below 3 miles",
+                "MVFR", "Ceilings 1,000 to 3,000 ft or visibility 3 to 5 miles",
+                "MTN", "Mountains",
+                "SIERRA", "Sierra: IFR conditions and mountain obscuration",
+                "TANGO", "Tango: turbulence, strong surface winds, low-level wind shear",
+                "ZULU", "Zulu: icing and freezing levels",
+                "SFC_WIND", "Sustained surface wind above 30 knots",
+                "SFC", "Surface",
+                "ABV", "Above",
+                "BLW", "Below",
+                "BTN", "Between",
+                "N", "North", "NE", "North-east", "E", "East", "SE", "South-east",
+                "S", "South", "SW", "South-west", "W", "West", "NW", "North-west",
+        };
+        for (int k = 0; k + 1 < words.length; k += 2) {
+            AREA_WORDS.put(words[k], words[k + 1]);
+        }
+        String[] fields = {
+                "OV", "Where: the place the report was made over, or a bearing and distance from it",
+                "TM", "Time of the observation, UTC",
+                "FL", "Altitude or flight level of the aircraft",
+                "FLT", "Altitude or flight level of the aircraft",
+                "TP", "Aircraft type",
+                "SK", "Sky cover: layers with their bases and tops",
+                "WX", "Flight visibility and weather",
+                "TA", "Air temperature in degrees Celsius",
+                "WV", "Wind: direction and speed",
+                "TB", "Turbulence: intensity, type and altitudes",
+                "IC", "Icing: intensity, type and altitudes",
+                "RM", "Remarks",
+        };
+        for (int k = 0; k + 1 < fields.length; k += 2) {
+            PIREP_FIELDS.put(fields[k], fields[k + 1]);
+        }
+    }
+
+    /** Hundreds of feet as written in pilot reports and SIGMETs. */
+    private static String level(String digits) {
+        return feet(num(digits) * 100);
+    }
+
+    private static Hit area(String[] w, int i) {
+        String raw = w[i];
+        // pilot report fields: /OV, /TM, /FL080 ...
+        Matcher m = Pattern.compile("/([A-Z]{2,3})(.*)").matcher(raw);
+        if (m.matches() && PIREP_FIELDS.containsKey(m.group(1))) {
+            String meaning = PIREP_FIELDS.get(m.group(1));
+            String rest = m.group(2);
+            if (m.group(1).startsWith("FL") && rest.matches("\\d{3}")) {
+                return one(i, "Altitude of the aircraft: " + level(rest) + ".");
+            }
+            return one(i, meaning + ".");
+        }
+        String field = "";
+        for (int j = i - 1; j >= 0; j--) {
+            Matcher f = Pattern.compile("/([A-Z]{2,3}).*").matcher(w[j]);
+            if (f.matches() && PIREP_FIELDS.containsKey(f.group(1))) {
+                field = f.group(1);
+                break;
+            }
+        }
+        String t = trimPunctuation(raw);
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (t.matches("UACN\\d{2}")) {
+            return one(i, t.equals("UACN01") ? "Heading of an urgent pilot report bulletin."
+                    : "Heading of a pilot report bulletin.");
+        }
+        if (t.matches("W[SACV][A-Z]{2}\\d{2}")) {
+            return one(i, "Bulletin heading: the product and the area it is issued for.");
+        }
+        switch (field) {
+            case "TM":
+                if (t.matches("\\d{4}")) {
+                    return one(i, "Observed at " + t.substring(0, 2) + ":" + t.substring(2) + " UTC.");
+                }
+                break;
+            case "FL":
+            case "FLT":
+                if (t.matches("\\d{3}")) {
+                    return one(i, "Altitude of the aircraft: " + level(t) + ".");
+                }
+                break;
+            case "TP":
+                return one(i, "Aircraft type: " + t + ".");
+            case "TA":
+                m = Pattern.compile("(M|-)?(\\d{1,2})").matcher(t);
+                if (m.matches()) {
+                    return one(i, "Air temperature " + celsius(m.group(1) != null, m.group(2)) + ".");
+                }
+                break;
+            case "WV":
+                m = Pattern.compile("(\\d{3})(\\d{2,3})(?:KT)?").matcher(t);
+                if (m.matches()) {
+                    return one(i, "Wind from " + m.group(1) + "\u00b0 at " + num(m.group(2)) + " knots.");
+                }
+                break;
+            case "OV":
+                m = Pattern.compile("([A-Z0-9]{3,4})?(\\d{3})(\\d{3})").matcher(t);
+                if (m.matches()) {
+                    return one(i, "Bearing " + m.group(2) + "\u00b0 and " + num(m.group(3)) + " nautical miles from "
+                            + (m.group(1) != null ? m.group(1) : "the place named before") + ".");
+                }
+                if (t.matches("[A-Z0-9]{3,4}(-[A-Z0-9]{3,4})*")) {
+                    return one(i, t.contains("-") ? "Along the route between these places." : "Over this place.");
+                }
+                break;
+            case "SK":
+                m = Pattern.compile("(\\d{3})?(SKC|FEW|SCT|BKN|OVC)(\\d{3})?").matcher(t);
+                if (m.matches()) {
+                    StringBuilder sb = new StringBuilder(AREA_WORDS.get(m.group(2)));
+                    if (m.group(1) != null) {
+                        sb.append(", base ").append(level(m.group(1)));
+                    }
+                    if (m.group(3) != null) {
+                        sb.append(", top ").append(level(m.group(3)));
+                    }
+                    return one(i, sb + ".");
+                }
+                break;
+            default:
+                break;
+        }
+        if (field.equals("TB") || field.equals("IC") || field.equals("SK")) {
+            m = Pattern.compile("(\\d{3})-(\\d{3})").matcher(t);
+            if (m.matches()) {
+                return one(i, "Between " + level(m.group(1)) + " and " + level(m.group(2)) + ".");
+            }
+            if (t.matches("\\d{3}")) {
+                return one(i, "At " + level(t) + ".");
+            }
+        }
+        m = Pattern.compile("(\\d{2})(\\d{2})(\\d{2})/(\\d{2})(\\d{2})(\\d{2})").matcher(t);
+        if (m.matches()) {
+            return one(i, "Applies from the " + ordinal(num(m.group(1))) + " at " + m.group(2) + ":" + m.group(3)
+                    + " until the " + ordinal(num(m.group(4))) + " at " + m.group(5) + ":" + m.group(6) + " UTC.");
+        }
+        m = Pattern.compile("(\\d{2})(\\d{2})(\\d{2})Z?").matcher(t);
+        if (m.matches() && num(m.group(1)) >= 1 && num(m.group(1)) <= 31 && num(m.group(2)) < 24 && num(m.group(3)) < 60) {
+            return one(i, "The " + ordinal(num(m.group(1))) + " at " + m.group(2) + ":" + m.group(3) + " UTC.");
+        }
+        m = Pattern.compile("(\\d{2})(\\d{2})Z").matcher(t);
+        if (m.matches()) {
+            return one(i, m.group(1) + ":" + m.group(2) + " UTC.");
+        }
+        m = Pattern.compile("FL(\\d{3})[/-](?:FL)?(\\d{3})").matcher(t);
+        if (m.matches()) {
+            return one(i, "Between flight levels " + m.group(1) + " and " + m.group(2) + ": " + level(m.group(1))
+                    + " to " + level(m.group(2)) + ".");
+        }
+        m = Pattern.compile("(SFC|FZL)[/-](?:FL)?(\\d{3})").matcher(t);
+        if (m.matches()) {
+            return one(i, "From the " + (m.group(1).equals("SFC") ? "surface" : "freezing level") + " up to "
+                    + level(m.group(2)) + ".");
+        }
+        m = Pattern.compile("/?([NS])(\\d{2})(\\d{2})").matcher(t);
+        if (m.matches()) {
+            return one(i, "Latitude " + dms(m.group(2), m.group(3), null) + (m.group(1).equals("N") ? " north." : " south."));
+        }
+        m = Pattern.compile("([EW])(\\d{3})(\\d{2})(?:/.*)?").matcher(t);
+        if (m.matches()) {
+            return one(i, "Longitude " + dms(m.group(2), m.group(3), null) + (m.group(1).equals("W") ? " west." : " east."));
+        }
+        m = Pattern.compile("(\\d{3})(\\d{2,3})KT").matcher(t);
+        if (m.matches() && num(m.group(1)) <= 360) {
+            return one(i, "From " + m.group(1) + "\u00b0 at " + num(m.group(2)) + " knots.");
+        }
+        m = Pattern.compile("(\\d{1,3})KT").matcher(t);
+        if (m.matches()) {
+            return one(i, num(m.group(1)) + " knots.");
+        }
+        m = Pattern.compile("(\\d{1,3})([NSEW]{1,3})").matcher(t);
+        if (m.matches() && AREA_WORDS.containsKey(m.group(2))) {
+            return one(i, num(m.group(1)) + " nautical miles " + AREA_WORDS.get(m.group(2)).toLowerCase(Locale.US)
+                    + " of the place that follows.");
+        }
+        String word = AREA_WORDS.get(t);
+        if (word != null) {
+            return one(i, word + ".");
+        }
+        if (field.isEmpty() || field.equals("RM") || field.equals("WX")) {
+            String wx = t.matches("[-+]?[A-Z]{2,6}") && Abbrev.general(t) == null ? weather(t) : null;
+            if (wx != null) {
+                return one(i, wx);
+            }
+        }
+        return notam(w, i);
     }
 
     // ================================================================ NOTAM

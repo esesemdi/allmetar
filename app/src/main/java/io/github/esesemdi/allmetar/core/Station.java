@@ -35,6 +35,27 @@ public final class Station {
     public final String wxError;
     /** Last NOTAM fetch problem, or null. */
     public final String notamError;
+    /** This location's weather watch. */
+    public final Watch watch;
+    /** Watch targets (a bit per parameter) the current forecast has already been announced for. */
+    public final int alerted;
+    /** The station whose METARs are shown because this aerodrome has none; "" when it has its own. */
+    public final String near;
+    /** Where that station lies, e.g. "12 NM NW". */
+    public final String nearInfo;
+    /** The same for the TAF. */
+    public final String nearTaf;
+    public final String nearTafInfo;
+    /** Epoch seconds a nearby station was last looked for. */
+    public final long nearAt;
+    /** SIGMETs, AIRMETs and pilot reports for the area, newest first; old ones are kept as history. */
+    public final List<Area.Item> area;
+    /** Epoch seconds of the last area download, 0 when never. */
+    public final long areaAt;
+    public final String areaError;
+    /** Upper wind forecasts, earliest period first. */
+    public final List<Area.Winds> winds;
+    public final long windsAt;
 
     private Station(Edit e) {
         this.id = e.id;
@@ -54,6 +75,18 @@ public final class Station {
         this.histTo = e.histTo;
         this.wxError = e.wxError;
         this.notamError = e.notamError;
+        this.watch = e.watch == null ? Watch.none() : e.watch;
+        this.alerted = e.alerted;
+        this.near = e.near == null ? "" : e.near;
+        this.nearInfo = e.nearInfo == null ? "" : e.nearInfo;
+        this.nearTaf = e.nearTaf == null ? "" : e.nearTaf;
+        this.nearTafInfo = e.nearTafInfo == null ? "" : e.nearTafInfo;
+        this.nearAt = e.nearAt;
+        this.area = Collections.unmodifiableList(new ArrayList<>(e.area));
+        this.areaAt = e.areaAt;
+        this.areaError = e.areaError;
+        this.winds = Collections.unmodifiableList(new ArrayList<>(e.winds));
+        this.windsAt = e.windsAt;
     }
 
     public static Station create(String id, String name, Airport airport) {
@@ -82,6 +115,18 @@ public final class Station {
         e.histTo = histTo;
         e.wxError = wxError;
         e.notamError = notamError;
+        e.watch = watch;
+        e.alerted = alerted;
+        e.near = near;
+        e.nearInfo = nearInfo;
+        e.nearTaf = nearTaf;
+        e.nearTafInfo = nearTafInfo;
+        e.nearAt = nearAt;
+        e.area = new ArrayList<>(area);
+        e.areaAt = areaAt;
+        e.areaError = areaError;
+        e.winds = new ArrayList<>(winds);
+        e.windsAt = windsAt;
         return e;
     }
 
@@ -125,6 +170,18 @@ public final class Station {
         public long histTo;
         public String wxError;
         public String notamError;
+        public Watch watch;
+        public int alerted;
+        public String near;
+        public String nearInfo;
+        public String nearTaf;
+        public String nearTafInfo;
+        public long nearAt;
+        public List<Area.Item> area = new ArrayList<>();
+        public long areaAt;
+        public String areaError;
+        public List<Area.Winds> winds = new ArrayList<>();
+        public long windsAt;
 
         public Station build() {
             return new Station(this);
@@ -168,6 +225,41 @@ public final class Station {
     /** Most recently issued forecast, or null. */
     public Taf latestTaf() {
         return tafs.isEmpty() ? null : tafs.get(0);
+    }
+
+    /** The station the METARs come from: this one, or the nearby one standing in for it. */
+    public String metarSource() {
+        return near.isEmpty() ? id : near;
+    }
+
+    public String tafSource() {
+        return nearTaf.isEmpty() ? id : nearTaf;
+    }
+
+    /** Latitude and longitude, or null when the aerodrome is not in the reference data. */
+    public double[] position() {
+        if (airport == null) {
+            return null;
+        }
+        try {
+            return new double[]{Double.parseDouble(airport.lat), Double.parseDouble(airport.lon)};
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** The upper wind forecast in force at a time, else the first later one, else null. */
+    public Area.Winds windsAt(long sec) {
+        Area.Winds next = null;
+        for (Area.Winds w : winds) {
+            if (w.validFrom <= sec && sec <= w.validTo) {
+                return w;
+            }
+            if (w.validFrom > sec && next == null) {
+                next = w;
+            }
+        }
+        return next != null ? next : winds.isEmpty() ? null : winds.get(winds.size() - 1);
     }
 
     /** "CA", "US" or "" (other / unknown). */
@@ -251,10 +343,37 @@ public final class Station {
         if (notamError != null) {
             m.put("notamError", notamError);
         }
+        m.put("watch", watch.toJson());
+        m.put("alerted", (long) alerted);
+        m.put("near", near);
+        m.put("nearInfo", nearInfo);
+        m.put("nearTaf", nearTaf);
+        m.put("nearTafInfo", nearTafInfo);
+        m.put("nearAt", nearAt);
+        a = new ArrayList<>();
+        for (Area.Item x : area) {
+            a.add(x.toJson());
+        }
+        m.put("area", a);
+        m.put("areaAt", areaAt);
+        if (areaError != null) {
+            m.put("areaError", areaError);
+        }
+        a = new ArrayList<>();
+        for (Area.Winds x : winds) {
+            a.add(x.toJson());
+        }
+        m.put("winds", a);
+        m.put("windsAt", windsAt);
         return m;
     }
 
     static Station fromJson(Map<String, Object> m) {
+        return fromJson(m, null);
+    }
+
+    /** {@code fallbackWatch}: used when the stored location has no watch of its own yet (older versions). */
+    static Station fromJson(Map<String, Object> m, Watch fallbackWatch) {
         Edit e = new Edit();
         e.id = Json.str(m, "id", "");
         e.name = Json.str(m, "name", "");
@@ -297,6 +416,22 @@ public final class Station {
         e.histTo = Json.lng(m, "histTo", 0);
         e.wxError = Json.str(m, "wxError", null);
         e.notamError = Json.str(m, "notamError", null);
+        e.watch = m.get("watch") instanceof Map ? Watch.fromJson(Json.obj(m.get("watch"))) : fallbackWatch;
+        e.alerted = (int) Json.lng(m, "alerted", 0);
+        e.near = Json.str(m, "near", "");
+        e.nearInfo = Json.str(m, "nearInfo", "");
+        e.nearTaf = Json.str(m, "nearTaf", "");
+        e.nearTafInfo = Json.str(m, "nearTafInfo", "");
+        e.nearAt = Json.lng(m, "nearAt", 0);
+        for (Object o : Json.arr(m.get("area"))) {
+            e.area.add(Area.Item.fromJson(Json.obj(o)));
+        }
+        e.areaAt = Json.lng(m, "areaAt", 0);
+        e.areaError = Json.str(m, "areaError", null);
+        for (Object o : Json.arr(m.get("winds"))) {
+            e.winds.add(Area.Winds.fromJson(Json.obj(o)));
+        }
+        e.windsAt = Json.lng(m, "windsAt", 0);
         return e.build();
     }
 }

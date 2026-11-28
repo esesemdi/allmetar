@@ -29,6 +29,7 @@ public final class Store {
     private final List<String> order = new ArrayList<>();
     private final Map<String, String> widgets = new LinkedHashMap<>();
     private long lastRefresh;
+    /** The single watch of versions up to 1.0.15: the starting point for locations saved back then. */
     private Watch watch = Watch.none();
 
     public Store(File dir) {
@@ -155,21 +156,6 @@ public final class Store {
     }
 
     /** The user's weather watch targets. */
-    public Watch watch() {
-        synchronized (lock) {
-            load();
-            return watch;
-        }
-    }
-
-    public void setWatch(Watch w) {
-        synchronized (lock) {
-            load();
-            watch = w == null ? Watch.none() : w;
-            writeIndex();
-        }
-    }
-
     /** Location shown by a home-screen widget, or null. */
     public String widgetStation(int widgetId) {
         synchronized (lock) {
@@ -251,7 +237,7 @@ public final class Store {
         String text = read(fileFor(id));
         if (text != null) {
             try {
-                s = Station.fromJson(Json.obj(Json.parse(text)));
+                s = Station.fromJson(Json.obj(Json.parse(text)), watch);
             } catch (RuntimeException e) {
                 s = null;
             }

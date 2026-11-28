@@ -22,6 +22,15 @@ public final class Sync {
 
     public interface Listener {
         void onChanged();
+
+        /** A location's forecast newly meets one of its watch targets. */
+        void onAlert(String id, String text);
+    }
+
+    /** Knows the aerodromes around a location. */
+    public interface Nearby {
+        /** Aerodromes that may have an upper wind forecast, nearest first. */
+        List<String> windSites(Station s);
     }
 
     public interface Clock {
@@ -36,6 +45,11 @@ public final class Sync {
     private static final long CONTIGUOUS = LATEST_HOURS * HOUR - 1800;
     private static final long KEEP_METARS = (HISTORY_DAYS + 1) * DAY;
     private static final long KEEP_TAFS = 36 * HOUR;
+    private static final long KEEP_AREA = HISTORY_DAYS * DAY;
+    /** How often a location without reports of its own is checked for a nearby station. */
+    private static final long NEAR_EVERY = 7 * DAY;
+    private static final double NEAR_METAR_NM = 60;
+    private static final double NEAR_TAF_NM = 100;
 
     /** One download at a time for the whole process. */
     private static final Object LOCK = new Object();
@@ -47,6 +61,15 @@ public final class Sync {
     private final Clock clock;
     private final long pauseMs;
     private volatile Listener listener;
+    private volatile Nearby nearby;
+    /** The national SIGMET and AIRMET lists serve every US location of one refresh. */
+    private String sigmets;
+    private String gairmets;
+    private long nationalAt;
+
+    public void setNearby(Nearby n) {
+        nearby = n;
+    }
 
     public Sync(Store store, Fetcher http, Clock clock, long pauseMs) {
         this.store = store;
@@ -93,6 +116,14 @@ public final class Sync {
                 boolean ok = latest(ids);
                 changed();
                 ok &= tafs(ids);
+                for (String id : ids) {
+                    if (nearby(id)) {
+                        List<String> one = Collections.singletonList(id);
+                        ok &= latest(one);
+                        ok &= tafs(one);
+                    }
+                    alert(id);
+                }
                 changed();
                 for (String id : ids) {
                     ok &= history(id);
@@ -100,6 +131,8 @@ public final class Sync {
                 changed();
                 for (String id : ids) {
                     ok &= notams(id);
+                    ok &= area(id);
+                    ok &= winds(id);
                 }
                 return ok;
             }
@@ -122,8 +155,16 @@ public final class Sync {
                 boolean ok = latest(ids);
                 changed();
                 ok &= tafs(ids);
+                if (nearby(id)) {
+                    ok &= latest(ids);
+                    ok &= tafs(ids);
+                }
+                alert(id);
                 changed();
                 ok &= notams(id);
+                ok &= area(id);
+                changed();
+                ok &= winds(id);
                 changed();
                 ok &= history(id);
                 return ok;
@@ -139,19 +180,19 @@ public final class Sync {
     private boolean latest(List<String> ids) {
         final long now = clock.nowSec();
         try {
-            final Feeds.MetarBatch b = Feeds.parseMetars(http.get(Feeds.metarUrl(ids, LATEST_HOURS, 0)));
+            final Feeds.MetarBatch b = Feeds.parseMetars(http.get(Feeds.metarUrl(sources(ids, true), LATEST_HOURS, 0)));
             for (final String id : ids) {
                 store.update(id, new Store.Change() {
                     @Override
                     public void apply(Station.Edit e) {
-                        merge(e, b.byStation.get(id));
+                        merge(e, b.byStation.get(e.near == null || e.near.isEmpty() ? id : e.near));
                         prune(e, now);
                         e.metarAt = now;
                         e.wxError = null;
                         if (e.histTo > 0 && e.histTo >= now - CONTIGUOUS) {
                             e.histTo = now;
                         }
-                        String name = b.names.get(id);
+                        String name = e.near == null || e.near.isEmpty() ? b.names.get(id) : null;
                         if ((e.name == null || e.name.isEmpty()) && name != null) {
                             e.name = name;
                         }
@@ -177,6 +218,7 @@ public final class Sync {
             return true;
         }
         final boolean firstLoad = st.histTo == 0;
+        final String source = st.metarSource();
         long from = now - HISTORY_DAYS * DAY;
         if (!firstLoad) {
             from = Math.max(from, st.histTo - HOUR);
@@ -193,7 +235,7 @@ public final class Sync {
                     pause();
                 }
                 int before = got.size();
-                window(id, end, hours, got, 0);
+                window(source, end, hours, got, 0);
                 if (first && firstLoad && got.size() == before) {
                     break; // nothing in the last day: this location does not report METARs
                 }
@@ -284,13 +326,13 @@ public final class Sync {
     private boolean tafs(List<String> ids) {
         final long now = clock.nowSec();
         try {
-            final Map<String, List<Taf>> all = Feeds.parseTafs(http.get(Feeds.tafUrl(ids)));
+            final Map<String, List<Taf>> all = Feeds.parseTafs(http.get(Feeds.tafUrl(sources(ids, false))));
             for (final String id : ids) {
                 store.update(id, new Store.Change() {
                     @Override
                     public void apply(Station.Edit e) {
                         List<Taf> list = new ArrayList<>(e.tafs);
-                        List<Taf> got = all.get(id);
+                        List<Taf> got = all.get(e.nearTaf == null || e.nearTaf.isEmpty() ? id : e.nearTaf);
                         if (got != null) {
                             for (Taf t : got) {
                                 boolean known = false;
@@ -360,6 +402,203 @@ public final class Sync {
                 }
             });
             return false;
+        }
+    }
+
+    // ------------------------------------------------------------ nearby stations
+
+    /** The stations to ask for: each location itself, or the nearby station standing in for it. */
+    private List<String> sources(List<String> ids, boolean metar) {
+        List<String> out = new ArrayList<>();
+        for (String id : ids) {
+            Station st = store.get(id);
+            String src = st == null ? id : metar ? st.metarSource() : st.tafSource();
+            if (!out.contains(src)) {
+                out.add(src);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * For a location that has no METAR or no TAF of its own: finds the closest station that has.
+     * Returns true when a station was newly chosen, so its reports should be fetched now.
+     */
+    private boolean nearby(final String id) {
+        Station st = store.get(id);
+        final long now = clock.nowSec();
+        if (st == null || st.metarAt == 0 || st.tafAt == 0) {
+            return false;
+        }
+        final double[] at = st.position();
+        Metar newest = st.latestMetar();
+        final boolean needMetar = newest == null || (!st.near.isEmpty() && newest.obs < now - DAY);
+        final boolean needTaf = st.tafs.isEmpty();
+        if (at == null || (!needMetar && !needTaf) || now - st.nearAt < NEAR_EVERY) {
+            return false;
+        }
+        String[] metar = null;
+        String[] taf = null;
+        try {
+            if (needMetar) {
+                pause();
+                metar = Feeds.parseNearest(http.get(Feeds.boxUrl("metar", at[0], at[1], 1.2)), at[0], at[1], id, NEAR_METAR_NM);
+            }
+            if (needTaf) {
+                pause();
+                taf = Feeds.parseNearest(http.get(Feeds.boxUrl("taf", at[0], at[1], 2.0)), at[0], at[1], id, NEAR_TAF_NM);
+            }
+        } catch (IOException | RuntimeException ex) {
+            return false; // tried again at the next refresh
+        }
+        final String[] m = metar;
+        final String[] t = taf;
+        store.update(id, new Store.Change() {
+            @Override
+            public void apply(Station.Edit e) {
+                e.nearAt = now;
+                if (needMetar) {
+                    String before = e.near == null ? "" : e.near;
+                    e.near = m == null ? "" : m[0];
+                    e.nearInfo = m == null ? "" : m[1];
+                    if (!before.equals(e.near)) {
+                        e.metars = new ArrayList<>();
+                        e.histTo = 0;
+                    }
+                }
+                if (needTaf) {
+                    e.nearTaf = t == null ? "" : t[0];
+                    e.nearTafInfo = t == null ? "" : t[1];
+                }
+            }
+        });
+        return m != null || t != null;
+    }
+
+    // ------------------------------------------------------------ watch
+
+    /** Tells the listener when the current TAF meets a watch target it did not meet before. */
+    private void alert(final String id) {
+        Station st = store.get(id);
+        if (st == null) {
+            return;
+        }
+        long now = clock.nowSec();
+        Taf taf = st.latestTaf();
+        List<Watch.Hit> hits = taf == null || (taf.validTo > 0 && taf.validTo < now)
+                ? new ArrayList<Watch.Hit>() : st.watch.forecast(taf, now);
+        final int mask = Watch.mask(hits);
+        if (mask == st.alerted) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Watch.Hit h : hits) {
+            if ((st.alerted & (1 << h.parameter)) == 0) {
+                sb.append(sb.length() > 0 ? " \u00b7 " : "").append(Watch.name(h.parameter)).append(' ').append(h.words)
+                        .append(h.from <= now ? " NOW" : " FROM " + DAY_HOUR.format(java.time.Instant.ofEpochSecond(h.from)));
+            }
+        }
+        store.update(id, new Store.Change() {
+            @Override
+            public void apply(Station.Edit e) {
+                e.alerted = mask;
+            }
+        });
+        Listener l = listener;
+        if (sb.length() > 0 && l != null) {
+            try {
+                l.onAlert(id, "TAF " + st.tafSource() + ": " + sb);
+            } catch (RuntimeException ignored) {
+                // a notification problem must never break a download
+            }
+        }
+    }
+
+    private static final java.time.format.DateTimeFormatter DAY_HOUR =
+            java.time.format.DateTimeFormatter.ofPattern("dd HHmm'Z'").withZone(java.time.ZoneOffset.UTC);
+
+    // ------------------------------------------------------------ area weather
+
+    /** SIGMETs, AIRMETs and pilot reports around the location. */
+    private boolean area(final String id) {
+        Station st = store.get(id);
+        String country = st == null ? "" : st.country();
+        if (!"CA".equals(country) && !"US".equals(country)) {
+            return true;
+        }
+        final long now = clock.nowSec();
+        try {
+            pause();
+            final List<Area.Item> got = new ArrayList<>();
+            if ("CA".equals(country)) {
+                got.addAll(Area.parseCfps(http.get(Area.cfpsUrl(id)), now));
+            } else {
+                got.addAll(Area.parseAwcPireps(http.get(Area.awcPirepUrl(id)), now));
+                double[] at = st.position();
+                if (at != null) {
+                    if (sigmets == null || now - nationalAt > 300) {
+                        sigmets = http.get(Area.awcSigmetUrl());
+                        gairmets = http.get(Area.awcGairmetUrl());
+                        nationalAt = now;
+                    }
+                    got.addAll(Area.parseAwcSigmets(sigmets, at[0], at[1], now));
+                    got.addAll(Area.parseAwcGairmets(gairmets, at[0], at[1], now));
+                }
+            }
+            store.update(id, new Store.Change() {
+                @Override
+                public void apply(Station.Edit e) {
+                    e.area = Area.merge(e.area, got, now, KEEP_AREA);
+                    e.areaAt = now;
+                    e.areaError = null;
+                }
+            });
+            return true;
+        } catch (IOException | RuntimeException ex) {
+            final String msg = describe(ex);
+            store.update(id, new Store.Change() {
+                @Override
+                public void apply(Station.Edit e) {
+                    e.areaError = msg;
+                }
+            });
+            return false;
+        }
+    }
+
+    /** Upper winds: from the nearest aerodrome that has a forecast (Canada). */
+    private boolean winds(final String id) {
+        Station st = store.get(id);
+        if (st == null || !"CA".equals(st.country())) {
+            return true;
+        }
+        final long now = clock.nowSec();
+        Nearby n = nearby;
+        List<String> sites = n == null ? null : n.windSites(st);
+        if (sites == null || sites.isEmpty()) {
+            sites = Collections.singletonList(id);
+        }
+        try {
+            pause();
+            Map<String, List<Area.Winds>> all = Area.parseCfpsWinds(http.get(Area.cfpsWindsUrl(sites)));
+            List<Area.Winds> pick = null;
+            for (String site : sites) {
+                if (all.containsKey(site)) {
+                    pick = all.get(site);
+                    break;
+                }
+            }
+            final List<Area.Winds> found = pick == null ? new ArrayList<Area.Winds>() : pick;
+            store.update(id, new Store.Change() {
+                @Override
+                public void apply(Station.Edit e) {
+                    e.winds = found;
+                    e.windsAt = now;
+                }
+            });
+            return true;
+        } catch (IOException | RuntimeException ex) {
+            return false; // the last forecast stays
         }
     }
 

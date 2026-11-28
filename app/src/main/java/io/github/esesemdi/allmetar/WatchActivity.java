@@ -15,22 +15,36 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.List;
 import java.util.Locale;
 
+import io.github.esesemdi.allmetar.core.Station;
+import io.github.esesemdi.allmetar.core.Taf;
 import io.github.esesemdi.allmetar.core.Watch;
 
-/** Weather watch: switch it on or off and set the targets that turn a report yellow. */
+/**
+ * The weather watch of one location: switch it on or off and set the targets. Values that meet
+ * a target are yellow in that location's reports, and a notification is posted when a new TAF
+ * starts to forecast one.
+ */
 public final class WatchActivity extends Activity {
+    static final String EXTRA_ID = "id";
     private static final String[] NAMES = {"CEILING", "VISIBILITY", "TEMPERATURE", "WIND", "GUST"};
     private static final String[] UNITS = {"FT", "SM", "°C", "KT", "KT"};
     private static final String[] HINTS = {"Feet above ground, e.g. 3000", "Statute miles, e.g. 5",
             "Degrees C, e.g. -25", "Knots, e.g. 20", "Knots, e.g. 25"};
 
     private LinearLayout list;
+    private String id;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        id = getIntent().getStringExtra(EXTRA_ID);
+        if (id == null || App.store(this).get(id) == null) {
+            finish();
+            return;
+        }
         LinearLayout root = Ui.column(this);
         root.setBackgroundColor(Ui.BG);
         Ui.fitSystemBars(root);
@@ -41,7 +55,7 @@ public final class WatchActivity extends Activity {
         back.setTextSize(24);
         back.setContentDescription("Back");
         bar.addView(back);
-        TextView title = Ui.text(this, "WEATHER WATCH", 15, Ui.FG, false);
+        TextView title = Ui.oneLine(Ui.text(this, id + " WEATHER WATCH", 15, Ui.FG, false));
         title.setLetterSpacing(0.2f);
         bar.addView(title, Ui.weighted());
         root.addView(bar, Ui.fill());
@@ -59,17 +73,44 @@ public final class WatchActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        render();
+        if (id != null) {
+            render();
+        }
     }
 
-    private void save(Watch w) {
-        App.store(this).setWatch(w);
+    private Watch watch() {
+        Station s = App.store(this).get(id);
+        return s == null ? Watch.none() : s.watch;
+    }
+
+    /** What the location's current TAF forecasts of the targets, from now on. */
+    private static List<Watch.Hit> hits(Station s, Watch w) {
+        long now = App.now();
+        Taf taf = s == null ? null : s.latestTaf();
+        if (taf == null || (taf.validTo > 0 && taf.validTo < now)) {
+            return new java.util.ArrayList<>();
+        }
+        return w.forecast(taf, now);
+    }
+
+    private void save(final Watch w) {
+        final Station current = App.store(this).get(id);
+        // What the forecast shows already is on the screen; notifications are for what comes later.
+        final int mask = Watch.mask(hits(current, w));
+        App.store(this).update(id, e -> {
+            e.watch = w;
+            e.alerted = mask;
+        });
+        if (w.on) {
+            Alerts.request(this);
+        }
         App.notifyChanged(this);
         render();
     }
 
     private void render() {
-        final Watch w = App.store(this).watch();
+        final Station s = App.store(this).get(id);
+        final Watch w = watch();
         list.removeAllViews();
 
         TextView toggle = Ui.button(this, w.on ? "Watch is on" : "Watch is off", v -> save(w.withOn(!w.on)));
@@ -96,6 +137,41 @@ public final class WatchActivity extends Activity {
             list.addView(row, Ui.fill());
             list.addView(Ui.divider(this));
         }
+
+        if (w.active()) {
+            list.addView(Ui.heading(this, "In the current TAF"), Ui.fill());
+            List<Watch.Hit> hits = hits(s, w);
+            long now = App.now();
+            if (s == null || s.latestTaf() == null) {
+                list.addView(Ui.text(this, "No TAF for this location.", 13, Ui.DIM, false), Ui.fill());
+            } else if (hits.isEmpty()) {
+                list.addView(Ui.text(this, "No target is forecast.", 13, Ui.DIM, false), Ui.fill());
+            }
+            for (Watch.Hit h : hits) {
+                LinearLayout row = Ui.row(this);
+                row.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
+                row.addView(Ui.text(this, NAMES[h.parameter], 13, Ui.FG, true),
+                        new LinearLayout.LayoutParams(Ui.dp(this, 128), ViewGroup.LayoutParams.WRAP_CONTENT));
+                row.addView(Ui.text(this, h.words + (h.from <= now ? "  NOW" : "  FROM " + Ui.dayHm(h.from)),
+                        13, ReportStyle.YELLOW, true), Ui.weighted());
+                list.addView(row, Ui.fill());
+            }
+            TextView note = Ui.text(this, Alerts.allowed(this)
+                    ? "You are notified when a new TAF starts to forecast a target."
+                    : "Notifications are off for AllMetar, so a new forecast only colours the report. Tap to allow them.",
+                    12, Ui.DIM, false);
+            note.setPadding(0, Ui.dp(this, 18), 0, 0);
+            if (!Alerts.allowed(this)) {
+                note.setOnClickListener(v -> Alerts.request(this));
+            }
+            list.addView(note, Ui.fill());
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        render();
     }
 
     private static String number(double v) {
@@ -113,7 +189,7 @@ public final class WatchActivity extends Activity {
     }
 
     private void edit(final int p) {
-        final Watch w = App.store(this).watch();
+        final Watch w = watch();
         LinearLayout box = Ui.column(this);
         int pad = Ui.dp(this, 20);
         box.setPadding(pad, Ui.dp(this, 8), pad, 0);

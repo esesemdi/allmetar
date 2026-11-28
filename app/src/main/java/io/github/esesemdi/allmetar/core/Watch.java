@@ -139,6 +139,106 @@ public final class Watch {
         return atOrBelow ? actual <= target : actual >= target;
     }
 
+    /** Name of a parameter, e.g. "CEILING". */
+    public static String name(int parameter) {
+        switch (parameter) {
+            case CEILING:
+                return "CEILING";
+            case VISIBILITY:
+                return "VISIBILITY";
+            case TEMPERATURE:
+                return "TEMPERATURE";
+            case WIND:
+                return "WIND";
+            case GUST:
+                return "GUST";
+            default:
+                return "";
+        }
+    }
+
+    /** A target that a forecast group meets. */
+    public static final class Hit {
+        public final int parameter;
+        /** Epoch seconds the group starts to apply. */
+        public final long from;
+        /** The forecast words that meet the target, e.g. "OVC008". */
+        public final String words;
+
+        Hit(int parameter, long from, String words) {
+            this.parameter = parameter;
+            this.from = from;
+            this.words = words;
+        }
+    }
+
+    /** For every target the TAF meets from now on: the first group that does. Empty when the watch is off. */
+    public java.util.List<Hit> forecast(Taf taf, long now) {
+        java.util.List<Hit> out = new java.util.ArrayList<>();
+        if (taf == null || !active()) {
+            return out;
+        }
+        String[] w = Conditions.split(taf.raw);
+        java.util.List<TafParts.Part> parts;
+        try {
+            parts = TafParts.of(w, taf.validFrom, taf.validTo);
+        } catch (RuntimeException e) {
+            return out;
+        }
+        for (int p = 0; p < COUNT; p++) {
+            Hit first = null;
+            for (TafParts.Part part : parts) {
+                if (part.to > 0 && part.to <= now) {
+                    continue;
+                }
+                Conditions c = part.conditions;
+                if (!meets(p, c)) {
+                    continue;
+                }
+                String words;
+                if (p == CEILING) {
+                    StringBuilder sb = new StringBuilder();
+                    if (c.hasCeiling()) {
+                        sb.append(word(w, c.ceilingWord));
+                    } else {
+                        for (int i : c.skyWords) {
+                            sb.append(sb.length() > 0 ? " " : "").append(word(w, i));
+                        }
+                    }
+                    words = sb.toString();
+                } else if (p == VISIBILITY) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = c.visFrom; i >= 0 && i <= c.visTo; i++) {
+                        sb.append(sb.length() > 0 ? " " : "").append(word(w, i));
+                    }
+                    words = sb.toString();
+                } else {
+                    words = word(w, p == TEMPERATURE ? c.tempWord : c.windWord);
+                }
+                if (first == null || part.from < first.from) {
+                    first = new Hit(p, part.from, words);
+                }
+            }
+            if (first != null) {
+                out.add(first);
+            }
+        }
+        return out;
+    }
+
+    private static String word(String[] w, int i) {
+        return i >= 0 && i < w.length ? Conditions.clean(w[i]) : "";
+    }
+
+    /** One bit per parameter in the list. */
+    public static int mask(java.util.List<Hit> hits) {
+        int m = 0;
+        for (Hit h : hits) {
+            m |= 1 << h.parameter;
+        }
+        return m;
+    }
+
     Map<String, Object> toJson() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("on", on);

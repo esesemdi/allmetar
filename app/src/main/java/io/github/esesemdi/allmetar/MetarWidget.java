@@ -76,7 +76,9 @@ public final class MetarWidget extends AppWidgetProvider {
         } else {
             Metar m = s.latestMetar();
             if (m != null) {
-                text = ReportStyle.metar(m.raw, store.watch());
+                CharSequence report = ReportStyle.metar(m.raw, s.watch);
+                // a report borrowed from a nearby station must not pass for the location's own
+                text = s.near.isEmpty() ? report : android.text.TextUtils.concat(s.id + "  NEAREST  ", report);
             } else if (s.metarAt == 0) {
                 text = s.id + "  loading…";
             } else {

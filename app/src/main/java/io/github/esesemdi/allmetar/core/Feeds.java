@@ -54,6 +54,50 @@ public final class Feeds {
         return AWC + "taf?ids=" + join(ids) + "&format=json";
     }
 
+    /** Current METARs (or TAFs) of every station within about {@code degrees} of latitude of a position. */
+    public static String boxUrl(String product, double lat, double lon, double degrees) {
+        double dLon = degrees / Math.max(0.2, Math.cos(Math.toRadians(lat)));
+        return AWC + product + "?bbox=" + String.format(java.util.Locale.US, "%.2f,%.2f,%.2f,%.2f",
+                lat - degrees, lon - dLon, lat + degrees, lon + dLon) + "&format=json";
+    }
+
+    /**
+     * The closest station in a box answer, other than {@code exclude}: {id, "12 NM NW"}; null when
+     * there is none within {@code maxNm}. Stations that report visibility are preferred, since a
+     * report without it says little to a pilot.
+     */
+    public static String[] parseNearest(String body, double lat, double lon, String exclude, double maxNm)
+            throws FeedException {
+        String best = null;
+        double bestNm = Double.MAX_VALUE;
+        double bestBearing = 0;
+        boolean bestSees = false;
+        for (Object o : topLevelArray(body, "station list")) {
+            Map<String, Object> m = Json.obj(o);
+            String id = Json.str(m, "icaoId", "").trim().toUpperCase(java.util.Locale.US);
+            if (id.isEmpty() || id.equals(exclude) || !(m.get("lat") instanceof Number) || !(m.get("lon") instanceof Number)) {
+                continue;
+            }
+            double la = ((Number) m.get("lat")).doubleValue();
+            double lo = ((Number) m.get("lon")).doubleValue();
+            double nm = E6B.distance(lat, lon, la, lo);
+            boolean sees = m.get("visib") != null || m.get("rawTAF") != null;
+            if (nm > maxNm) {
+                continue;
+            }
+            if (best == null || (sees && !bestSees) || (sees == bestSees && nm < bestNm)) {
+                best = id;
+                bestNm = nm;
+                bestBearing = E6B.course(lat, lon, la, lo);
+                bestSees = sees;
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        return new String[]{best, Math.round(bestNm) + " NM " + E6B.compassPoint(bestBearing)};
+    }
+
     public static String notamUrl(String id) {
         return CFPS + "?site=" + id + "&alpha=notam";
     }

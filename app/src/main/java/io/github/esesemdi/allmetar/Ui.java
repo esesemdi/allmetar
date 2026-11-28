@@ -61,6 +61,54 @@ final class Ui {
         return t;
     }
 
+    /** Flight category colours: VFR green, MVFR blue, IFR red, LIFR magenta. */
+    static int categoryColor(int category) {
+        switch (category) {
+            case io.github.esesemdi.allmetar.core.Category.VFR:
+                return 0xFF4CAF50;
+            case io.github.esesemdi.allmetar.core.Category.MVFR:
+                return 0xFF42A5F5;
+            case io.github.esesemdi.allmetar.core.Category.IFR:
+                return 0xFFFF5252;
+            case io.github.esesemdi.allmetar.core.Category.LIFR:
+                return 0xFFE040FB;
+            default:
+                return 0;
+        }
+    }
+
+    /**
+     * The flight category dot. A ring instead of a filled dot when the report behind it comes
+     * from a nearby station; nothing to see when the category is unknown.
+     */
+    static View dot(Context c, int category, boolean ring) {
+        View v = new View(c);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 10), dp(c, 10));
+        lp.leftMargin = dp(c, 10);
+        v.setLayoutParams(lp);
+        paintDot(v, category, ring);
+        return v;
+    }
+
+    static void paintDot(View v, int category, boolean ring) {
+        int color = categoryColor(category);
+        if (color == 0) {
+            v.setBackground(null);
+            v.setContentDescription(null);
+            return;
+        }
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        if (ring) {
+            d.setColor(0);
+            d.setStroke(dp(v.getContext(), 2), color);
+        } else {
+            d.setColor(color);
+        }
+        v.setBackground(d);
+        v.setContentDescription(io.github.esesemdi.allmetar.core.Category.name(category));
+    }
+
     static View divider(Context c) {
         View v = new View(c);
         v.setBackgroundColor(LINE);
