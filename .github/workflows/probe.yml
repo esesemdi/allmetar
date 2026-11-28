@@ -19,22 +19,26 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- round 5d: what the reported-fire list holds
-          EC="https://services.arcgis.com/wjcPoefzjpzCgffS/arcgis/rest/services/activefires/FeatureServer/0/query"
-          g esri-stats.json "$EC?where=1%3D1&groupByFieldsForStatistics=Agency,Stage_of_Control&outStatistics=%5B%7B%22statisticType%22%3A%22count%22%2C%22onStatisticField%22%3A%22ObjectId%22%2C%22outStatisticFieldName%22%3A%22n%22%7D%5D&f=json"
-          g esri-conus.json "$EC?where=Agency%3D%27conus%27&outFields=*&returnGeometry=false&f=json&resultRecordCount=4"
-          g esri-box.json "$EC?where=1%3D1&geometry=-130,48,-110,56&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=Agency,Latitude,Longitude,Hectares__Ha_,Stage_of_Control&returnGeometry=false&f=json"
-          g esri-box-ne.json "$EC?where=Stage_of_Control%3C%3E%27EX%27&geometry=-130,48,-110,56&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=Agency,Latitude,Longitude,Hectares__Ha_,Stage_of_Control&returnGeometry=false&f=json"
-          python3 - <<'PY' | tee esri.txt
-          import json
-          d = json.load(open('esri-stats.json'))
-          print('stats', [(f['attributes']) for f in d.get('features', [])], d.get('error'))
-          d = json.load(open('esri-conus.json'))
-          print('conus', [f['attributes'] for f in d.get('features', [])][:4], d.get('error'))
-          for n in ('esri-box.json', 'esri-box-ne.json'):
-              d = json.load(open(n))
-              print(n, len(d.get('features', [])), d.get('error'), [f['attributes'] for f in d.get('features', [])][:5])
-          PY
+          # --- round 5e: exactly what the app asks for
+          g "app-SURFACENOW.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.Sfc_PM2.5-WildfireSmokePlume&styles=Visibility_SmokePlume_0.5to270SM_Dis&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-28T19:00:00Z"
+          g "app-SURFACEp6H.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.Sfc_PM2.5-WildfireSmokePlume&styles=Visibility_SmokePlume_0.5to270SM_Dis&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-29T01:00:00Z"
+          g "app-SURFACEp12H.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.Sfc_PM2.5-WildfireSmokePlume&styles=Visibility_SmokePlume_0.5to270SM_Dis&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-29T07:00:00Z"
+          g "app-SURFACEp24H.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.Sfc_PM2.5-WildfireSmokePlume&styles=Visibility_SmokePlume_0.5to270SM_Dis&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-29T19:00:00Z"
+          g "app-SURFACEp48H.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.Sfc_PM2.5-WildfireSmokePlume&styles=Visibility_SmokePlume_0.5to270SM_Dis&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-30T19:00:00Z"
+          g "app-ALOFTNOW.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.EAtm_PM2.5-WildfireSmokePlume&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-28T19:00:00Z"
+          g "app-ALOFTp6H.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.EAtm_PM2.5-WildfireSmokePlume&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-29T01:00:00Z"
+          g "app-ALOFTp12H.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.EAtm_PM2.5-WildfireSmokePlume&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-29T07:00:00Z"
+          g "app-ALOFTp24H.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.EAtm_PM2.5-WildfireSmokePlume&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-29T19:00:00Z"
+          g "app-ALOFTp48H.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.EAtm_PM2.5-WildfireSmokePlume&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-11-30T19:00:00Z"
+          g "app-fires.png" "https://cwfis.cfs.nrcan.gc.ca/geoserver/public/wms?service=WMS&version=1.1.1&request=GetMap&srs=EPSG:4326&format=image/png&bbox=-105.004,44.910,-89.476,54.910&width=900&height=900&transparent=true&layers=public:m3_polygons_current,public:hotspots_last24hrs&cql_filter=lastdate%20AFTER%202026-11-25T00:00:00Z;INCLUDE"
+          g "app-base.png" "https://cwfis.cfs.nrcan.gc.ca/geoserver/public/wms?service=WMS&version=1.1.1&request=GetMap&srs=EPSG:4326&format=image/png&bbox=-105.004,44.910,-89.476,54.910&width=900&height=900&layers=public:basemap_land,public:basemap_na_lakes,public:basemap_inside_bndry"
+          g "app-legendS.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&sld_version=1.1.0&layer=RAQDPS.Sfc_PM2.5-WildfireSmokePlume&style=Visibility_SmokePlume_0.5to270SM_Dis"
+          g "app-legendA.png" "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&sld_version=1.1.0&layer=RAQDPS.EAtm_PM2.5-WildfireSmokePlume"
+          g "app-legendF.png" "https://cwfis.cfs.nrcan.gc.ca/geoserver/public/wms?service=WMS&version=1.1.1&request=GetLegendGraphic&format=image/png&layer=public:hotspots_last24hrs"
+          g "app-hot.csv" "https://cwfis.cfs.nrcan.gc.ca/geoserver/public/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=public:hotspots_last24hrs&outputFormat=csv&propertyName=lat,lon,rep_date,frp&count=3000&cql_filter=lat%20BETWEEN%2048.243%20AND%2051.577%20AND%20lon%20BETWEEN%20-99.828%20AND%20-94.652"
+          g "app-rep.json" "https://services.arcgis.com/wjcPoefzjpzCgffS/arcgis/rest/services/activefires/FeatureServer/0/query?where=1%3D1&geometry=-99.828,48.243,-94.652,51.577&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=Agency,Latitude,Longitude,Hectares__Ha_,Stage_of_Control&returnGeometry=false&f=json"
+          g "app-repus.json" "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations_Current/FeatureServer/0/query?where=IncidentTypeCategory%3D%27WF%27&geometry=-99.668,46.283,-94.692,49.617&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=IncidentSize,PercentContained,ModifiedOnDateTime_dt,POOState&returnGeometry=true&outSR=4326&f=json"
+          head -c 600 app-rep.json; echo; head -c 600 app-repus.json; echo; head -5 app-hot.csv
           ls -la | tee ls.txt
           find . -size +1M -delete
           git init -q
