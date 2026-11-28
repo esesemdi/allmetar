@@ -76,8 +76,7 @@ public final class MetarWidget extends AppWidgetProvider {
         } else {
             Metar m = s.latestMetar();
             if (m != null) {
-                text = ReportStyle.metar(m.raw);
-                color = ReportStyle.color(m, color, store.watch());
+                text = ReportStyle.metar(m.raw, store.watch());
             } else if (s.metarAt == 0) {
                 text = s.id + "  loading…";
             } else {

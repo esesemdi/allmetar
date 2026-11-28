@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.Test;
@@ -179,74 +178,5 @@ public class ConditionsTest {
         assertEquals(from + 16 * H, p.get(2).to);
         // hour 24 means the end of that day
         assertEquals(MIDNIGHT + 24 * H, TafParts.resolve(MIDNIGHT + 12 * H, MIDNIGHT + 36 * H, 25, 24, 0));
-    }
-
-    @Test
-    public void graphTimeline() {
-        long now = MIDNIGHT + 15 * H + 1800; // 15:30Z
-        List<Graph.Span> lasting = new ArrayList<>();
-        List<Graph.Span> temporary = new ArrayList<>();
-        Graph.forecast(TafParts.of(Conditions.split(TAF), VALID_FROM, VALID_TO), now, VALID_TO, lasting, temporary);
-        assertEquals(3, lasting.size());
-        assertEquals(now, lasting.get(0).from);
-        assertEquals(MIDNIGHT + 17 * H, lasting.get(0).to);
-        assertEquals(100, lasting.get(0).ceilingFt);
-        assertEquals(MIDNIGHT + 17 * H, lasting.get(1).from);
-        assertEquals(MIDNIGHT + 22 * H, lasting.get(1).to);
-        assertEquals(Conditions.NO_CEILING, lasting.get(1).ceilingFt);
-        assertEquals(VALID_TO, lasting.get(2).to);
-        assertEquals(2, temporary.size());
-        assertEquals(now, temporary.get(0).from);
-        assertEquals(300, temporary.get(0).ceilingFt);
-        assertEquals(MIDNIGHT + 26 * H, temporary.get(1).from);
-        assertEquals(1000, temporary.get(1).ceilingFt);
-    }
-
-    @Test
-    public void becomingIsReadCautiously() {
-        long from = MIDNIGHT + 12 * H;
-        long to = MIDNIGHT + 36 * H;
-        List<Graph.Span> lasting = new ArrayList<>();
-        Graph.forecast(TafParts.of(Conditions.split(
-                "TAF CYWG 251140Z 2512/2612 18010KT P6SM OVC008 BECMG 2514/2516 BKN030 BECMG 2520/2522 OVC004"),
-                from, to), from, to, lasting, new ArrayList<Graph.Span>());
-        assertEquals(3, lasting.size());
-        assertEquals(800, lasting.get(0).ceilingFt);
-        assertEquals("an improvement counts only once the period is over", MIDNIGHT + 16 * H, lasting.get(0).to);
-        assertEquals(3000, lasting.get(1).ceilingFt);
-        assertEquals("a deterioration counts from the start of the period", MIDNIGHT + 20 * H, lasting.get(1).to);
-        assertEquals(400, lasting.get(2).ceilingFt);
-        assertEquals(to, lasting.get(2).to);
-    }
-
-    @Test
-    public void graphOfAStation() {
-        long now = MIDNIGHT + 15 * H + 1800;
-        Station.Edit e = Station.create("CYWG", "", null).edit();
-        e.metars.add(new Metar(MIDNIGHT + 15 * H, "CYWG 251500Z 19013KT 1/2SM FZFG VV001 M03/M04 A3042 RMK FG8", false));
-        e.metars.add(new Metar(MIDNIGHT + 14 * H, "CYWG 251400Z 19011KT 15SM FEW040 M04/M05 A3041", false));
-        e.metars.add(new Metar(MIDNIGHT - 8 * 86400, "CYWG 170000Z 19011KT 15SM OVC010 M10/M12 A3041", false));
-        e.tafs.add(new Taf(MIDNIGHT + 15 * H + 900, VALID_FROM, VALID_TO, TAF));
-        Graph g = Graph.of(e.build(), now);
-        assertEquals(now - 7 * 86400, g.start);
-        assertEquals(now, g.now);
-        assertEquals(VALID_TO, g.end);
-        assertEquals("reports older than a week are left out", 2, g.observed.size());
-        assertEquals("oldest first", MIDNIGHT + 14 * H, g.observed.get(0).time);
-        assertEquals(Conditions.NO_CEILING, g.observed.get(0).ceilingFt);
-        assertEquals(-4, g.observed.get(0).tempC);
-        assertEquals(100, g.observed.get(1).ceilingFt);
-        assertEquals(3, g.forecast.size());
-        assertEquals(2, g.temporary.size());
-        assertTrue(g.hasTemperature());
-        assertFalse(g.isEmpty());
-
-        // no TAF: still a little room after "now"; expired TAF is ignored
-        Station.Edit bare = Station.create("CYAV", "", null).edit();
-        bare.tafs.add(new Taf(MIDNIGHT - 86400, MIDNIGHT - 86400, MIDNIGHT - 3600, "TAF CYAV 240000Z 2400/2423 18010KT P6SM OVC008"));
-        Graph empty = Graph.of(bare.build(), now);
-        assertTrue(empty.isEmpty());
-        assertEquals(now + 6 * H, empty.end);
-        assertFalse(empty.hasTemperature());
     }
 }

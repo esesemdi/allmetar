@@ -29,9 +29,15 @@ public final class Conditions {
     /** First and last index of the visibility word(s), or -1. */
     public final int visFrom;
     public final int visTo;
+    /** Index of the wind group, or -1. */
+    public final int windWord;
+    /** Index of the temperature / dew point group, or -1. */
+    public final int tempWord;
+    /** Indexes of every word that describes the sky (cloud layers, SKC, CLR, CAVOK ...). */
+    public final int[] skyWords;
 
     private Conditions(int ceilingFt, double visibilitySm, int tempC, int windKt, int gustKt, int ceilingWord,
-                       int visFrom, int visTo) {
+                       int visFrom, int visTo, int windWord, int tempWord, int[] skyWords) {
         this.ceilingFt = ceilingFt;
         this.visibilitySm = visibilitySm;
         this.tempC = tempC;
@@ -40,6 +46,9 @@ public final class Conditions {
         this.ceilingWord = ceilingWord;
         this.visFrom = visFrom;
         this.visTo = visTo;
+        this.windWord = windWord;
+        this.tempWord = tempWord;
+        this.skyWords = skyWords;
     }
 
     public boolean hasCeiling() {
@@ -96,11 +105,15 @@ public final class Conditions {
         int temp = NO_TEMP;
         int wind = -1;
         int gust = -1;
+        int windWord = -1;
+        int tempWord = -1;
+        int[] sky = new int[0];
         for (int i = Math.max(0, from); i < to && i < words.length; i++) {
             String t = clean(words[i]);
             Matcher m = WIND.matcher(t);
             if (m.matches()) {
                 if (wind < 0) {
+                    windWord = i;
                     double factor = m.group(4).equals("KT") ? 1 : m.group(4).equals("MPS") ? 1.943844 : 0.539957;
                     wind = (int) Math.round(Integer.parseInt(m.group(2)) * factor);
                     if (m.group(3) != null) {
@@ -111,6 +124,7 @@ public final class Conditions {
             }
             m = LAYER.matcher(t);
             if (m.matches()) {
+                sky = append(sky, i);
                 int height = Integer.parseInt(m.group(2)) * 100;
                 boolean isCeiling = m.group(1).equals("BKN") || m.group(1).equals("OVC");
                 if (isCeiling && (ceiling == UNKNOWN || ceiling == NO_CEILING || height < ceiling)) {
@@ -123,6 +137,7 @@ public final class Conditions {
             }
             m = VERTICAL.matcher(t);
             if (m.matches()) {
+                sky = append(sky, i);
                 int height = m.group(1).equals("///") ? 0 : Integer.parseInt(m.group(1)) * 100;
                 if (ceiling == UNKNOWN || ceiling == NO_CEILING || height < ceiling) {
                     ceiling = height;
@@ -131,12 +146,14 @@ public final class Conditions {
                 continue;
             }
             if (t.equals("SKC") || t.equals("CLR") || t.equals("NSC") || t.equals("NCD")) {
+                sky = append(sky, i);
                 if (ceiling == UNKNOWN) {
                     ceiling = NO_CEILING;
                 }
                 continue;
             }
             if (t.equals("CAVOK")) {
+                sky = append(sky, i);
                 if (ceiling == UNKNOWN) {
                     ceiling = NO_CEILING;
                 }
@@ -152,6 +169,7 @@ public final class Conditions {
                 m = TEMP.matcher(t);
                 if (m.matches() && temp == NO_TEMP) {
                     temp = (m.group(1) != null ? -1 : 1) * Integer.parseInt(m.group(2));
+                    tempWord = i;
                 }
                 continue;
             }
@@ -184,9 +202,16 @@ public final class Conditions {
             m = TEMP.matcher(t);
             if (m.matches() && temp == NO_TEMP) {
                 temp = (m.group(1) != null ? -1 : 1) * Integer.parseInt(m.group(2));
+                tempWord = i;
             }
         }
-        return new Conditions(ceiling, vis, temp, wind, gust, ceilingWord, visFrom, visTo);
+        return new Conditions(ceiling, vis, temp, wind, gust, ceilingWord, visFrom, visTo, windWord, tempWord, sky);
+    }
+
+    private static int[] append(int[] a, int v) {
+        int[] out = java.util.Arrays.copyOf(a, a.length + 1);
+        out[a.length] = v;
+        return out;
     }
 
     /** Conditions of a METAR: everything before the remarks. */

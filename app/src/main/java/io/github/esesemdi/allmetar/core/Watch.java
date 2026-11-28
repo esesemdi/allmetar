@@ -99,14 +99,19 @@ public final class Watch {
             return -1;
         }
         for (int p = 0; p < COUNT; p++) {
-            if (isSet(p) && meets(p, c)) {
+            if (isSet(p) && test(p, c)) {
                 return p;
             }
         }
         return -1;
     }
 
-    private boolean meets(int p, Conditions c) {
+    /** True when the watch is on, this parameter has a target and the conditions meet it. */
+    public boolean meets(int parameter, Conditions c) {
+        return on && c != null && isSet(parameter) && test(parameter, c);
+    }
+
+    private boolean test(int p, Conditions c) {
         double v = value[p];
         switch (p) {
             case CEILING:

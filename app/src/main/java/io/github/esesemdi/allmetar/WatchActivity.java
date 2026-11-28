@@ -80,11 +80,6 @@ public final class WatchActivity extends Activity {
         lp.topMargin = Ui.dp(this, 20);
         list.addView(toggle, lp);
 
-        TextView about = Ui.text(this, "While the watch is on, a METAR that meets any one of your targets is shown "
-                + "in yellow, and so is each group of a TAF that does. LIFR stays red.", 13, Ui.DIM, false);
-        about.setPadding(0, Ui.dp(this, 14), 0, 0);
-        list.addView(about, Ui.fill());
-
         list.addView(Ui.heading(this, "Targets"), Ui.fill());
         for (int p = 0; p < Watch.COUNT; p++) {
             final int parameter = p;
@@ -101,11 +96,6 @@ public final class WatchActivity extends Activity {
             list.addView(row, Ui.fill());
             list.addView(Ui.divider(this));
         }
-
-        TextView notes = Ui.text(this, "TAFs carry no temperature, so that target applies to METARs only. "
-                + "A gust target needs a reported gust. The targets apply to every location.", 12, Ui.DIM, false);
-        notes.setPadding(0, Ui.dp(this, 16), 0, 0);
-        list.addView(notes, Ui.fill());
     }
 
     private static String number(double v) {

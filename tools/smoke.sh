@@ -52,6 +52,46 @@ press_in() {
   echo "NOT FOUND for press: $1 $2" | tee -a "$OUT/problems.txt"
   return 1
 }
+# find_xy ATTR VALUE [CLASS] [INDEX]: like tap, but only reports where the node is (and stays quiet)
+find_xy() { dump; python3 tools/ui_find.py ui.xml "$@"; }
+# scroll_to ATTR VALUE ...: scrolls the page up until the node is on screen
+scroll_to() {
+  local i
+  for i in 1 2 3 4 5 6; do
+    if find_xy "$@" > /dev/null; then return 0; fi
+    adb shell input swipe 540 1700 540 1000 300
+    sleep 1
+  done
+  return 1
+}
+pull_down() { adb shell input swipe 540 700 540 1700 600; }
+swipe_left() { adb shell input swipe 950 1300 150 1300 150; }
+swipe_right() { adb shell input swipe 150 1300 950 1300 150; }
+# pick_file NAME: chooses a file in the system file picker
+pick_file() {
+  local xy i
+  for i in 1 2 3; do
+    if xy=$(find_xy text "$1"); then
+      adb shell input tap $xy
+      echo "picked $1 at $xy"
+      return 0
+    fi
+    if [ "$i" = 1 ]; then
+      if xy=$(find_xy content-desc "Show roots"); then adb shell input tap $xy; sleep 2; fi
+      if xy=$(find_xy text "Downloads"); then adb shell input tap $xy; fi
+      sleep 4
+    else
+      sleep 4
+    fi
+  done
+  echo "FILE NOT FOUND IN PICKER: $1" | tee -a "$OUT/problems.txt"
+  cp ui.xml "$OUT/picker.xml"
+  shot picker-failed
+  adb shell input keyevent 4
+  sleep 1
+  adb shell input keyevent 4
+  return 1
+}
 type_into() { # type_into INDEX TEXT: focus the INDEX-th text box on screen and type
   tap class android.widget.EditText - "$1" || return 1
   sleep 1
@@ -140,7 +180,41 @@ tap text METAR; sleep 1; tap text AERODROME; sleep 2
 shot aerodrome-after-editing
 adb shell input swipe 540 1900 540 700 400; sleep 1
 shot aerodrome-after-editing-2
-adb shell input swipe 540 1900 540 900 400; sleep 1
+
+# --- chart pack: import made-up drawings through the system file picker
+python3 tools/make_test_pack.py allmetar-test-charts.zip
+adb push allmetar-test-charts.zip /sdcard/Download/allmetar-test-charts.zip
+sleep 3
+if scroll_to text "IMPORT CFS CHARTS"; then
+  shot charts-not-imported
+  tap text "IMPORT CFS CHARTS"
+  sleep 5
+  shot file-picker
+  if pick_file allmetar-test-charts.zip; then
+    sleep 8
+    shot charts-imported
+    if scroll_to content-desc "AERODROME SKETCH"; then
+      adb shell input swipe 540 1500 540 1100 300; sleep 1
+      shot chart-sketch
+      tap content-desc "AERODROME SKETCH"
+      sleep 3
+      shot chart-fullscreen
+      adb shell 'input tap 540 1300 & sleep 0.12; input tap 540 1300; wait'
+      sleep 2
+      shot chart-zoomed
+      adb shell input keyevent 4
+      sleep 2
+      adb shell input swipe 540 1800 540 600 400; sleep 1
+      shot chart-procedures
+    else
+      echo "CHART NOT SHOWN AFTER IMPORT" | tee -a "$OUT/problems.txt"
+    fi
+  fi
+else
+  echo "IMPORT BUTTON NOT FOUND" | tee -a "$OUT/problems.txt"
+fi
+scroll_to text "~NOTAMS"
+adb shell input swipe 540 1700 540 900 400; sleep 1
 shot cywg-notams
 press_in text "~Q) CZ" 230 92
 sleep 2
@@ -171,8 +245,10 @@ adb shell input swipe 540 1900 540 600 400; sleep 1
 shot cywg-metar-history
 adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; adb shell input swipe 540 1900 540 300 200; sleep 1
 shot cywg-metar-history-end
-tap text TAF
-sleep 2
+swipe_left
+sleep 6
+shot swiped-to-taf
+adb shell input swipe 540 900 540 1700 200; adb shell input swipe 540 900 540 1700 200; sleep 1
 shot cywg-taf
 press_in text "~KT " 40 46
 sleep 2
@@ -183,6 +259,54 @@ sleep 2
 shot decode-taf-change-group
 tap text TAF
 sleep 1
+
+# --- radar and GFA under the TAF
+if scroll_to content-desc "Radar"; then
+  adb shell input swipe 540 1700 540 1100 300; sleep 5
+  shot cywg-radar
+  tap text RAIN; sleep 6
+  shot cywg-radar-rain
+  tap text SNOW; sleep 4
+  tap content-desc "Radar"; sleep 3
+  shot radar-fullscreen
+  adb shell 'input tap 540 1200 & sleep 0.12; input tap 540 1200; wait'
+  sleep 2
+  shot radar-zoomed
+  adb shell input keyevent 4
+  sleep 2
+else
+  echo "NO RADAR PICTURE" | tee -a "$OUT/problems.txt"
+  shot no-radar
+fi
+if scroll_to content-desc "GFA"; then
+  adb shell input swipe 540 1700 540 900 300; sleep 5
+  shot cywg-gfa
+  tap text "ICING & TURB"; sleep 6
+  shot cywg-gfa-turb
+  tap text '/\d\d \d\dZ' TextView 1; sleep 6
+  shot cywg-gfa-next-time
+  tap content-desc "GFA"; sleep 3
+  shot gfa-fullscreen
+  adb shell input keyevent 4
+  sleep 2
+else
+  echo "NO GFA PICTURE" | tee -a "$OUT/problems.txt"
+  shot no-gfa
+fi
+
+# --- swipe back through the tabs; pull down to refresh inside a location
+swipe_right
+sleep 2
+shot swiped-to-metar
+swipe_right
+sleep 2
+shot swiped-to-aerodrome
+swipe_left
+sleep 2
+pull_down
+sleep 1
+shot pulled-to-refresh-location
+sleep 10
 adb shell input keyevent 4
 sleep 2
 
@@ -194,8 +318,19 @@ sleep 2
 adb shell input swipe 540 1900 540 900 400; sleep 1
 shot kgfk-aerodrome
 tap text TAF
-sleep 2
+sleep 8
 shot kgfk-taf
+if scroll_to content-desc "GFA"; then
+  adb shell input swipe 540 1700 540 1300 300; sleep 6
+  shot kgfk-radar-gfa
+  tap text SURFACE; sleep 6
+  tap text "+9H"; sleep 6
+  adb shell input swipe 540 1700 540 1200 300; sleep 2
+  shot kgfk-gfa-surface
+else
+  echo "NO US GFA" | tee -a "$OUT/problems.txt"
+  shot kgfk-no-gfa
+fi
 adb shell input keyevent 4
 sleep 2
 tap text CKK7 TextView
@@ -222,7 +357,7 @@ shot after-job
 # --- offline: refresh must fail visibly and keep the data
 adb shell svc wifi disable; adb shell svc data disable
 sleep 5
-tap text REFRESH
+pull_down
 sleep 12
 shot offline
 adb shell dumpsys jobscheduler | grep "JobStatus{.*$PKG" > "$OUT/jobs-while-offline.txt" 2>&1
@@ -231,7 +366,7 @@ adb shell svc wifi enable; adb shell svc data enable
 sleep 100
 shot online-again-automatic
 adb shell dumpsys jobscheduler | grep "JobStatus{.*$PKG" > "$OUT/jobs-back-online.txt" 2>&1
-tap text REFRESH
+pull_down
 sleep 15
 shot online-again
 

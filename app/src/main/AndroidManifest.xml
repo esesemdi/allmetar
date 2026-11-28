@@ -37,6 +37,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ImageActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".WidgetConfigActivity"
             android:exported="true">
             <intent-filter>

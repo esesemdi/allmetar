@@ -3,7 +3,8 @@
 
 usage: ui_find.py ui.xml ATTR VALUE [CLASS_SUFFIX] [INDEX] [bounds]
 ATTR is text, content-desc, class or resource-id; the match is exact unless VALUE starts with "~"
-(contains, ignoring case). With "bounds" the node's "x1 y1 x2 y2" is printed instead of its centre.
+(contains, ignoring case) or "/" (regular expression that must match the whole value).
+With "bounds" the node's "x1 y1 x2 y2" is printed instead of its centre.
 """
 import re
 import sys
@@ -21,7 +22,12 @@ def main():
         if not m:
             continue
         got = m.group(1).replace("&amp;", "&").replace("&#10;", "\n")
-        ok = value[1:].lower() in got.lower() if value.startswith("~") else got == value
+        if value.startswith("~"):
+            ok = value[1:].lower() in got.lower()
+        elif value.startswith("/"):
+            ok = re.fullmatch(value[1:], got) is not None
+        else:
+            ok = got == value
         if not ok:
             continue
         if cls and not re.search(r'class="[^"]*%s"' % re.escape(cls), node):

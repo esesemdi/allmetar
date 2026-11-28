@@ -47,7 +47,6 @@ public final class MainActivity extends Activity {
         bar.addView(title, Ui.weighted());
         watchButton = Ui.action(this, "WATCH", v -> startActivity(new Intent(this, WatchActivity.class)));
         bar.addView(watchButton);
-        bar.addView(Ui.action(this, "REFRESH", v -> refresh(true)));
         TextView addButton = Ui.action(this, "+", v -> add());
         addButton.setTextSize(24);
         addButton.setContentDescription("Add location");
@@ -60,7 +59,8 @@ public final class MainActivity extends Activity {
         list = Ui.column(this);
         scroll.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(new PullRefreshLayout(this, scroll, () -> refresh(true)),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         root.addView(Ui.divider(this));
         status = Ui.text(this, "", 11, Ui.DIM, false);
@@ -145,8 +145,7 @@ public final class MainActivity extends Activity {
             CharSequence body;
             int color = Ui.FG;
             if (m != null) {
-                body = ReportStyle.metar(m.raw);
-                color = ReportStyle.color(m, Ui.FG, watch);
+                body = ReportStyle.metar(m.raw, watch);
             } else if (s.metarAt == 0) {
                 body = s.wxError != null ? "Not loaded yet" : "Loading…";
                 color = Ui.DIM;

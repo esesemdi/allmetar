@@ -7,6 +7,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -35,14 +37,20 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import io.github.esesemdi.allmetar.core.Airport;
+import io.github.esesemdi.allmetar.core.Conditions;
 import io.github.esesemdi.allmetar.core.Decode;
 import io.github.esesemdi.allmetar.core.Freq;
-import io.github.esesemdi.allmetar.core.Graph;
 import io.github.esesemdi.allmetar.core.History;
+import io.github.esesemdi.allmetar.core.Imagery;
 import io.github.esesemdi.allmetar.core.Metar;
 import io.github.esesemdi.allmetar.core.Notam;
 import io.github.esesemdi.allmetar.core.Note;
@@ -63,8 +71,11 @@ public final class DetailActivity extends Activity {
     private static final String KEY_TAB = "tab";
     private static final String KEY_EDITING = "editing";
     private static final String[] TABS = {"AERODROME", "METAR", "TAF"};
-    /** Background of the word whose explanation is showing (ceiling and visibility are white already). */
+    /** Background of the word whose explanation is showing. */
     private static final int PRESSED = 0xFF9E9E9E;
+    /** Dates in the METAR history. */
+    private static final int DATE = 0xFF7A7A7A;
+    private static final int REQUEST_CHARTS = 7;
 
     private String id;
     private int tab;
@@ -74,17 +85,38 @@ public final class DetailActivity extends Activity {
     private TextView status;
     private final TextView[] tabLabels = new TextView[TABS.length];
     private final View[] tabMarks = new View[TABS.length];
-    private ScrollView scroll;
+    private Pager pager;
+    private final ScrollView[] scrolls = new ScrollView[TABS.length];
+    private final LinearLayout[] pages = new LinearLayout[TABS.length];
+    /** Pages whose content no longer matches the stored data. */
+    private final boolean[] dirty = new boolean[TABS.length];
+    /** The page that is being filled. */
     private LinearLayout content;
     private PopupWindow popup;
+    private Pictures pictures;
+    /** Each fills one picture view from what has been downloaded so far. */
+    private final List<Runnable> radarAndCharts = new ArrayList<>();
+    private final List<Runnable> aerodromeCharts = new ArrayList<>();
+    /** What the user picked in the radar and GFA rows; null until then. */
+    private String radarKind;
+    private String radarFrame;
+    private String gfaKind;
+    private String gfaFrame;
     /** Set by a long press so that lifting the finger does not also count as a tap on the word. */
     private boolean longPressed;
 
     private Station shown;
     private boolean shownBusy;
     private boolean shownEditing;
-    private int shownTab = -1;
+    private String shownImporting;
+    private String shownPictures;
     private final Runnable onChange = this::render;
+    private final Runnable onPictures = this::picturesChanged;
+    private final Runnable renderRest = () -> {
+        for (int i = 0; i < TABS.length; i++) {
+            renderPage(i);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
@@ -119,7 +151,6 @@ public final class DetailActivity extends Activity {
         nameView = Ui.oneLine(Ui.text(this, "", 12, Ui.DIM, false));
         titles.addView(nameView, Ui.fill());
         bar.addView(titles, Ui.weighted());
-        bar.addView(Ui.action(this, "REFRESH", v -> refresh()));
         root.addView(bar, Ui.fill());
 
         LinearLayout tabs = Ui.row(this);
@@ -148,12 +179,27 @@ public final class DetailActivity extends Activity {
         status.setVisibility(View.GONE);
         root.addView(status, Ui.fill());
 
-        scroll = new ScrollView(this);
-        content = Ui.column(this);
-        content.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 32));
-        scroll.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        pictures = Pictures.get(this);
+        pager = new Pager(this);
+        for (int i = 0; i < TABS.length; i++) {
+            ScrollView scroll = new ScrollView(this);
+            LinearLayout page = Ui.column(this);
+            page.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 32));
+            scroll.addView(page, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            scrolls[i] = scroll;
+            pages[i] = page;
+            pager.addView(new PullRefreshLayout(this, scroll, this::refresh));
+        }
+        content = pages[tab];
+        pager.setPage(tab, false);
+        pager.setListener(index -> {
+            tab = index;
+            getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_TAB, tab).apply();
+            dismissPopup();
+            render();
+        });
+        root.addView(pager, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
     }
 
@@ -164,6 +210,7 @@ public final class DetailActivity extends Activity {
             return; // onCreate bailed out
         }
         App.addListener(onChange);
+        pictures.addListener(onPictures);
         shown = null;
         render();
         Station s = App.store(this).get(id);
@@ -175,6 +222,12 @@ public final class DetailActivity extends Activity {
     @Override
     protected void onStop() {
         App.removeListener(onChange);
+        if (pictures != null) {
+            pictures.removeListener(onPictures);
+        }
+        if (pager != null) {
+            pager.removeCallbacks(renderRest);
+        }
         dismissPopup();
         super.onStop();
     }
@@ -206,18 +259,17 @@ public final class DetailActivity extends Activity {
         finish();
     }
 
+    /** Pulled down: weather, NOTAMs and pictures are fetched again. */
     private void refresh() {
         App.refreshStation(this, id);
+        Station s = App.store(this).get(id);
+        if (s != null) {
+            pictures.refresh(s);
+        }
     }
 
     private void selectTab(int index) {
-        if (index == tab) {
-            return;
-        }
-        tab = index;
-        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_TAB, tab).apply();
-        render();
-        scroll.scrollTo(0, 0);
+        pager.setPage(index, true);
     }
 
     // ------------------------------------------------------------ rendering
@@ -229,32 +281,88 @@ public final class DetailActivity extends Activity {
             return;
         }
         boolean busy = Sync.isBusy();
-        if (s == shown && busy == shownBusy && tab == shownTab && editing == shownEditing) {
-            return;
+        String importing = Charts.progress();
+        if (s != shown || busy != shownBusy) {
+            Arrays.fill(dirty, true);
+        }
+        if (editing != shownEditing || !Objects.equals(importing, shownImporting)) {
+            dirty[0] = true;
         }
         shown = s;
         shownBusy = busy;
-        shownTab = tab;
         shownEditing = editing;
-        long now = App.now();
-        dismissPopup();
+        shownImporting = importing;
 
         nameView.setText(s.name);
         for (int i = 0; i < TABS.length; i++) {
             tabLabels[i].setTextColor(i == tab ? Ui.FG : Ui.DIM);
             tabMarks[i].setBackgroundColor(i == tab ? Ui.FG : Ui.BG);
         }
-        status.setVisibility(busy ? View.VISIBLE : View.GONE);
-        status.setText(busy ? "UPDATING…" : "");
+        status.setVisibility(busy || importing != null ? View.VISIBLE : View.GONE);
+        status.setText(busy ? "UPDATING…" : importing != null ? importing : "");
 
-        content.removeAllViews();
-        if (tab == 0) {
-            aerodrome(s, now, busy);
-        } else if (tab == 1) {
-            metars(s, now, busy);
-        } else {
-            tafs(s, now, busy);
+        if (tab == 2) {
+            // looking at the pictures is what starts their download
+            String state = pictureState(pictures.index(s));
+            if (!state.equals(shownPictures)) {
+                dirty[2] = true;
+            }
         }
+        renderPage(tab);
+        if (tab == 2) {
+            for (Runnable r : radarAndCharts) {
+                r.run();
+            }
+        }
+        // the neighbouring pages are filled right after, ready to be swiped to
+        pager.removeCallbacks(renderRest);
+        pager.post(renderRest);
+    }
+
+    private void renderPage(int index) {
+        Station s = shown;
+        if (s == null || !dirty[index] || isFinishing()) {
+            return;
+        }
+        dirty[index] = false;
+        if (index == tab) {
+            dismissPopup();
+        }
+        content = pages[index];
+        content.removeAllViews();
+        long now = App.now();
+        if (index == 0) {
+            aerodromeCharts.clear();
+            aerodrome(s, now, shownBusy);
+        } else if (index == 1) {
+            metars(s, now, shownBusy);
+        } else {
+            radarAndCharts.clear();
+            tafs(s, now, shownBusy);
+        }
+    }
+
+    /** Something about the pictures changed: a list arrived, a download finished or failed. */
+    private void picturesChanged() {
+        Station s = shown;
+        if (s == null) {
+            return;
+        }
+        if (!pictureState(pictures.peek(s)).equals(shownPictures)) {
+            dirty[2] = true;
+            renderPage(2);
+        }
+        for (Runnable r : aerodromeCharts) {
+            r.run();
+        }
+        for (Runnable r : radarAndCharts) {
+            r.run();
+        }
+    }
+
+    /** Changes whenever the TAF page has to be laid out again. */
+    private static String pictureState(Pictures.Index ix) {
+        return System.identityHashCode(ix.pics) + "/" + ix.busy + "/" + ix.error;
     }
 
     private TextView add(TextView t) {
@@ -289,14 +397,14 @@ public final class DetailActivity extends Activity {
     }
 
     private String pending(boolean busy) {
-        return busy ? "Loading…" : "Not loaded yet. Tap REFRESH.";
+        return busy ? "Loading…" : "Not loaded yet. Pull down to refresh.";
     }
 
     // ------------------------------------------------------------ raw text whose words can be pressed
 
     /**
      * Raw report text; pressing a word explains it, a long press copies the whole report.
-     * Ceiling and visibility are marked; pass the TAF itself for TAF text so its groups can be timed.
+     * Pass the TAF itself for TAF text so its groups can be told apart.
      */
     private TextView words(final String text, float sp, int color, final int kind, Taf taf) {
         final TextView t = Ui.text(this, "", sp, color, true);
@@ -324,7 +432,7 @@ public final class DetailActivity extends Activity {
             }, ranges[k][0], ranges[k][1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         if (kind == Decode.METAR) {
-            ReportStyle.markMetar(span, text);
+            ReportStyle.markMetar(span, text, App.store(this).watch());
         } else if (kind == Decode.TAF && taf != null) {
             ReportStyle.markTaf(span, text, taf.validFrom, taf.validTo, App.store(this).watch());
         }
@@ -422,7 +530,7 @@ public final class DetailActivity extends Activity {
         int lineTop = at[1] + view.getTotalPaddingTop() + layout.getLineTop(line);
         int lineBottom = at[1] + view.getTotalPaddingTop() + layout.getLineBottom(line);
         int[] area = new int[2];
-        scroll.getLocationInWindow(area);
+        scrolls[tab].getLocationInWindow(area);
         int gap = Ui.dp(this, 6);
         int x = Math.max(margin, Math.min(wordX, windowWidth - boxWidth - margin));
         int y = lineTop - boxHeight - gap;
@@ -493,8 +601,6 @@ public final class DetailActivity extends Activity {
             render();
         });
         if (editing) {
-            TextView hint = small("TAP A LINE TO CHANGE OR REMOVE IT.");
-            hint.setPadding(0, Ui.dp(this, 12), 0, 0);
             line("ELEVATION", elev.isEmpty() ? "not set" : elev + " FT", "", false, v -> editElevation(s));
         }
 
@@ -547,6 +653,8 @@ public final class DetailActivity extends Activity {
         if (editing) {
             button("+ Add runway", v -> editRunway(s, null));
         }
+
+        charts(s);
 
         for (final Note n : s.notes) {
             add(Ui.heading(this, n.header.isEmpty() ? "Note" : n.header));
@@ -839,7 +947,7 @@ public final class DetailActivity extends Activity {
             }
             return;
         }
-        small("NAV CANADA · AS OF " + Ui.dayHm(s.notamAt) + (s.notams.isEmpty() ? "" : " · TAP A WORD TO DECODE IT"));
+        small("NAV CANADA · AS OF " + Ui.dayHm(s.notamAt));
         if (s.notams.isEmpty()) {
             note("No NOTAMs returned for this aerodrome.");
             return;
@@ -885,29 +993,31 @@ public final class DetailActivity extends Activity {
             warn("Weather update failed: " + s.wxError
                     + (s.metarAt > 0 ? ". Showing data as of " + Ui.dayHm(s.metarAt) + "." : "."));
         }
-        final Watch watch = App.store(this).watch();
         add(Ui.heading(this, "Latest"));
         List<Metar> latest = History.latest(s.metars, 5);
         if (latest.isEmpty()) {
             note(s.metarAt == 0 ? pending(busy) : "No METARs reported for this location.");
-        } else {
-            small("TAP A WORD TO DECODE IT · RED = LIFR" + (watch.active() ? " · YELLOW = WATCH" : ""));
         }
         for (int i = 0; i < latest.size(); i++) {
             if (i > 0) {
                 content.addView(Ui.divider(this));
             }
-            Metar m = latest.get(i);
-            words(m.raw, 13, ReportStyle.color(m, Ui.FG, watch), Decode.METAR, null);
+            words(latest.get(i).raw, 13, Ui.FG, Decode.METAR, null);
         }
         Metar newest = s.latestMetar();
         if (newest != null && now - newest.obs > MainActivity.OLD_METAR) {
             warn("Newest report is " + Ui.age(newest.obs, now).toLowerCase(Locale.US) + " old.");
         }
 
-        add(Ui.heading(this, "Every 3 hours · past 7 days · UTC"));
+        // a clear break between what is current and what is past
+        View gap = Ui.divider(this);
+        ((LinearLayout.LayoutParams) gap.getLayoutParams()).topMargin = Ui.dp(this, 40);
+        content.addView(gap);
+        TextView heading = Ui.heading(this, "History");
+        heading.setPadding(0, Ui.dp(this, 28), 0, Ui.dp(this, 10));
+        add(heading);
         if (s.histTo == 0) {
-            note(busy ? "Loading history…" : "History not loaded yet. Tap REFRESH.");
+            note(busy ? "Loading history…" : "History not loaded yet. Pull down to refresh.");
             return;
         }
         if (s.metars.isEmpty()) {
@@ -918,15 +1028,16 @@ public final class DetailActivity extends Activity {
         for (History.Slot slot : History.threeHourly(s.metars, now, Sync.HISTORY_DAYS)) {
             String day = Ui.day(slot.time);
             if (!day.equals(lastDay)) {
-                TextView d = Ui.text(this, day, 11, Ui.FG, false);
-                d.setLetterSpacing(0.14f);
-                d.setPadding(0, Ui.dp(this, lastDay == null ? 2 : 18), 0, Ui.dp(this, 2));
+                TextView d = Ui.text(this, day, 12, DATE, false);
+                d.setTypeface(Typeface.defaultFromStyle(Typeface.ITALIC));
+                d.setLetterSpacing(0.08f);
+                d.setPadding(0, Ui.dp(this, lastDay == null ? 2 : 20), 0, Ui.dp(this, 2));
                 add(d);
                 lastDay = day;
             }
             TextView t;
             if (slot.metar != null) {
-                t = words(slot.metar.raw, 12, ReportStyle.color(slot.metar, Ui.FG, watch), Decode.METAR, null);
+                t = words(slot.metar.raw, 12, Ui.FG, Decode.METAR, null);
             } else {
                 t = add(Ui.text(this, Ui.hhmm(slot.time) + "  no report", 12, Ui.DIM, true));
             }
@@ -934,47 +1045,204 @@ public final class DetailActivity extends Activity {
         }
     }
 
-    // ------------------------------------------------------------ TAF
+    // ------------------------------------------------------------ TAF, radar, GFA
 
     private void tafs(Station s, long now, boolean busy) {
         if (s.wxError != null) {
             warn("Weather update failed: " + s.wxError
                     + (s.tafAt > 0 ? ". Showing data as of " + Ui.dayHm(s.tafAt) + "." : "."));
         }
-        Graph graph = Graph.of(s, now);
-        if (!graph.isEmpty()) {
-            add(Ui.heading(this, "Past 7 days and TAF forecast · UTC"));
-            WeekGraphView view = new WeekGraphView(this);
-            view.setGraph(graph);
-            content.addView(view, Ui.fill());
-            TextView key = small("SOLID: OBSERVED · DASHED: TAF FORECAST · DOTTED: TEMPO / PROB · RED BAND: BELOW 500 FT");
-            key.setPadding(0, Ui.dp(this, 8), 0, 0);
-        }
-        add(Ui.heading(this, "Current"));
+        add(Ui.heading(this, "TAF"));
         Taf cur = s.latestTaf();
         if (cur == null) {
             note(s.tafAt == 0 ? pending(busy) : "No TAF issued for this aerodrome.");
+        } else {
+            if (cur.validTo > 0 && cur.validTo < now) {
+                TextView w = warn("Expired " + Ui.dayHm(cur.validTo) + " and no newer TAF has been issued.");
+                w.setPadding(0, 0, 0, Ui.dp(this, 6));
+            }
+            small("ISSUED " + Ui.dayHm(cur.issued));
+            words(TafFormat.lines(cur.raw), 13, Ui.FG, Decode.TAF, cur);
+        }
+
+        String country = s.country();
+        Pictures.Index ix = pictures.peek(s);
+        shownPictures = pictureState(ix);
+        if (!"CA".equals(country) && !"US".equals(country)) {
             return;
         }
-        if (cur.validTo > 0 && cur.validTo < now) {
-            TextView w = warn("Expired " + Ui.dayHm(cur.validTo) + " and no newer TAF has been issued.");
-            w.setPadding(0, 0, 0, Ui.dp(this, 6));
-        }
-        small("ISSUED " + Ui.dayHm(cur.issued) + " · TAP A WORD TO DECODE IT · RED = LIFR"
-                + (App.store(this).watch().active() ? " · YELLOW = WATCH" : ""));
-        words(TafFormat.lines(cur.raw), 13, Ui.FG, Decode.TAF, cur);
+        pictureSection(s, ix, Imagery.RADAR, "Radar", now);
+        pictureSection(s, ix, Imagery.GFA, "GFA", now);
+    }
 
-        if (s.tafs.size() > 1) {
-            add(Ui.heading(this, "Earlier"));
-            for (int i = 1; i < s.tafs.size(); i++) {
-                Taf t = s.tafs.get(i);
-                if (i > 1) {
-                    content.addView(Ui.divider(this));
-                }
-                TextView label = small("ISSUED " + Ui.dayHm(t.issued));
-                label.setPadding(0, Ui.dp(this, i > 1 ? 10 : 0), 0, 0);
-                words(TafFormat.lines(t.raw), 12, Ui.DIM, Decode.TAF, t);
+    private void pictureSection(Station s, Pictures.Index ix, final String section, final String title, long now) {
+        final boolean radar = section.equals(Imagery.RADAR);
+        add(Ui.heading(this, title));
+        if (Imagery.kinds(ix.pics, section).isEmpty()) {
+            if (ix.busy || ix.at == 0 && ix.error == null) {
+                note("Loading…");
+            } else if (ix.error != null) {
+                note("Not loaded: " + ix.error + ".");
+            } else {
+                note(radar ? "No radar picture for this aerodrome." : "No chart for this region.");
             }
+            return;
+        }
+        String wantKind = radar ? (radarKind != null ? radarKind : defaultRadarKind(s)) : gfaKind;
+        final Imagery.Pic pic = Imagery.choose(ix.pics, section, wantKind, radar ? radarFrame : gfaFrame, now);
+        if (pic == null) {
+            return;
+        }
+        choices(Imagery.kinds(ix.pics, section), pic.kind, kind -> {
+            if (radar) {
+                radarKind = kind;
+            } else {
+                gfaKind = kind;
+                gfaFrame = pic.frame; // stay on the same time when switching charts
+            }
+            relayTaf();
+        });
+        choices(Imagery.frames(ix.pics, section, pic.kind), pic.frame, frame -> {
+            if (radar) {
+                radarKind = pic.kind;
+                radarFrame = frame;
+            } else {
+                gfaKind = pic.kind;
+                gfaFrame = frame;
+            }
+            relayTaf();
+        });
+        final PictureView view = new PictureView(this);
+        view.setAspect(pic.aspect);
+        view.setContentDescription(title);
+        LinearLayout.LayoutParams lp = Ui.fill();
+        lp.topMargin = Ui.dp(this, 6);
+        content.addView(view, lp);
+        final String caption = id + " · " + title.toUpperCase(Locale.US)
+                + (pic.kind.isEmpty() ? "" : " · " + pic.kind) + (pic.frame.isEmpty() ? "" : " · " + pic.frame);
+        view.setOnClickListener(v -> {
+            if (view.hasBitmap() && pictures.file(pic).isFile()) {
+                ImageActivity.show(this, pictures.file(pic), caption, false);
+            }
+        });
+        Runnable fill = () -> {
+            Bitmap b = tab == 2 ? pictures.bitmap(pic) : pictures.cached(pic);
+            view.setBitmap(b);
+            view.setMessage(b != null ? "" : pictures.error(pic.key) != null ? "NOT LOADED" : "LOADING…");
+        };
+        fill.run();
+        radarAndCharts.add(fill);
+    }
+
+    private void relayTaf() {
+        dirty[2] = true;
+        renderPage(2);
+    }
+
+    /** Snow radar when it is freezing at the aerodrome, rain radar otherwise. */
+    private static String defaultRadarKind(Station s) {
+        int temp = Conditions.NO_TEMP;
+        Metar m = s.latestMetar();
+        if (m != null) {
+            try {
+                temp = Conditions.ofMetar(m.raw).tempC;
+            } catch (RuntimeException ignored) {
+                // decided by the calendar instead
+            }
+        }
+        return Imagery.radarKind(temp, Instant.ofEpochSecond(App.now()).atZone(ZoneOffset.UTC).getMonthValue());
+    }
+
+    private interface Choice {
+        void pick(String value);
+    }
+
+    /** A row of words to pick one from; left out when there is nothing to choose. */
+    private void choices(List<String> values, String selected, final Choice onPick) {
+        if (values.size() < 2) {
+            return;
+        }
+        LinearLayout row = Ui.row(this);
+        for (final String value : values) {
+            TextView t = Ui.text(this, value, 11, value.equals(selected) ? Ui.FG : Ui.DIM, false);
+            t.setLetterSpacing(0.1f);
+            t.setPadding(0, Ui.dp(this, 9), Ui.dp(this, 18), Ui.dp(this, 9));
+            t.setOnClickListener(v -> onPick.pick(value));
+            row.addView(t, Ui.wrap());
+        }
+        content.addView(row, Ui.fill());
+    }
+
+    // ------------------------------------------------------------ charts from a chart pack
+
+    private void charts(Station s) {
+        if (!"CA".equals(s.country())) {
+            return;
+        }
+        List<Charts.Chart> list = Charts.of(this, s.id);
+        boolean importing = Charts.progress() != null;
+        for (final Charts.Chart chart : list) {
+            final String title = chart.title.isEmpty() ? "Chart" : chart.title;
+            add(Ui.heading(this, title));
+            final PictureView view = new PictureView(this);
+            view.setInverted(true);
+            BitmapFactory.Options size = new BitmapFactory.Options();
+            size.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(chart.file.getPath(), size);
+            if (size.outWidth > 0 && size.outHeight > 0) {
+                view.setAspect(size.outWidth / (float) size.outHeight);
+            }
+            view.setContentDescription(title);
+            content.addView(view, Ui.fill());
+            view.setOnClickListener(v -> {
+                if (view.hasBitmap()) {
+                    ImageActivity.show(this, chart.file, id + " · " + title.toUpperCase(Locale.US), true);
+                }
+            });
+            Runnable fill = () -> {
+                Bitmap b = pictures.bitmap(chart.file);
+                view.setBitmap(b);
+                view.setMessage(b != null ? "" : pictures.error(pictures.keyOf(chart.file)) != null ? "NOT READABLE" : "");
+            };
+            fill.run();
+            aerodromeCharts.add(fill);
+        }
+        if (!list.isEmpty()) {
+            String edition = Charts.edition(this);
+            if (!edition.isEmpty()) {
+                TextView e = small(edition.toUpperCase(Locale.US));
+                e.setPadding(0, Ui.dp(this, 8), 0, 0);
+            }
+        }
+        if (importing) {
+            return;
+        }
+        if (!Charts.installed(this)) {
+            add(Ui.heading(this, "Charts"));
+            button("Import CFS charts", v -> pickChartPack()).setContentDescription("Import CFS charts");
+        } else if (editing) {
+            button("Replace CFS charts", v -> pickChartPack());
+        }
+    }
+
+    private void pickChartPack() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed",
+                        "application/octet-stream"});
+        try {
+            startActivityForResult(pick, REQUEST_CHARTS);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No file picker available.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == REQUEST_CHARTS && result == RESULT_OK && data != null && data.getData() != null) {
+            Charts.importPack(this, data.getData());
         }
     }
 }
