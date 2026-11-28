@@ -19,56 +19,55 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- round 2
-          for r in us ne e se nc c sc nw w sw ak hi; do
-            curl -sS -L -m 40 -A "$UA" -I "https://aviationweather.gov/data/products/gfa/F03_gfa_clouds_$r.png" -o h.txt -w "clouds $r %{http_code}\n" | tee -a http.txt
-            grep -i -E "last-modified|cache-control|content-length" h.txt | tr -d '\r' | tr '\n' ' ' | tee -a http.txt; echo | tee -a http.txt
-            curl -sS -L -m 40 -A "$UA" -I "https://aviationweather.gov/data/products/gfa/F03_gfa_sfc_$r.png" -o h.txt -w "sfc $r %{http_code}\n" | tee -a http.txt
-          done
-          for h in F00 F01 F03 F06 F09 F12 F15 F18 F21; do
-            curl -sS -L -m 40 -A "$UA" -I "https://aviationweather.gov/data/products/gfa/${h}_gfa_clouds_nc.png" -o h.txt -w "hour $h %{http_code}\n" | tee -a http.txt
-          done
-          for r in nw sw se; do
-            g awc-$r.png "https://aviationweather.gov/data/products/gfa/F03_gfa_clouds_$r.png"
-          done
-          g awc-sfc-us.png "https://aviationweather.gov/data/products/gfa/F03_gfa_sfc_us.png"
-          g cfps-all-cywg.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYWG&image=GFA/CLDWX&image=GFA/TURBC&image=RADAR/CAPPI_RAIN&image=RADAR/CAPPI_SNOW"
-          g cfps-all-cyrb.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYRB&image=GFA/CLDWX&image=GFA/TURBC&image=RADAR/CAPPI_RAIN&image=RADAR/CAPPI_SNOW"
-          g cfps-all-cyyz.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYYZ&image=GFA/CLDWX&image=GFA/TURBC&image=RADAR/CAPPI_RAIN&image=RADAR/CAPPI_SNOW"
-          g cfps-all-ckk7.json "https://plan.navcanada.ca/weather/api/alpha/?site=CKK7&image=GFA/CLDWX&image=GFA/TURBC&image=RADAR/CAPPI_RAIN&image=RADAR/CAPPI_SNOW"
-          g cfps-all-cyhz.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYHZ&image=GFA/CLDWX&image=RADAR/CAPPI_RAIN"
-          python3 - <<'PY' | tee cfps-all.txt
+          # --- round 3: text products and nearby reports
+          g cfps-text-cywg.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYWG&alpha=upperwind&alpha=sigmet&alpha=airmet&alpha=pirep"
+          g cfps-text-cyvr.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYVR&alpha=upperwind&alpha=sigmet&alpha=airmet&alpha=pirep"
+          g cfps-text-cyyz.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYYZ&alpha=sigmet&alpha=airmet&alpha=pirep"
+          g cfps-text-ckk7.json "https://plan.navcanada.ca/weather/api/alpha/?site=CKK7&alpha=upperwind&alpha=sigmet&alpha=airmet&alpha=pirep&alpha=metar&alpha=taf"
+          g cfps-radius.json "https://plan.navcanada.ca/weather/api/alpha/?point=CYWG|site|-97.24,49.91&radius=100&alpha=sigmet&alpha=airmet&alpha=pirep"
+          python3 - <<'PY' | tee cfps-text.txt
           import json
-          for f in ('cfps-all-cywg.json','cfps-all-cyrb.json','cfps-all-cyyz.json','cfps-all-ckk7.json','cfps-all-cyhz.json'):
-              c = json.load(open(f))
-              print(f, json.dumps(c.get('meta')))
+          for f in ('cfps-text-cywg.json','cfps-text-cyvr.json','cfps-text-cyyz.json','cfps-text-ckk7.json','cfps-radius.json'):
+              try:
+                  c = json.load(open(f))
+              except Exception as e:
+                  print(f, 'ERR', e, open(f).read()[:300]); continue
+              print('==', f, json.dumps(c.get('meta'))[:500])
+              seen = {}
               for e in c.get('data', []):
-                  j = json.loads(e['text'])
-                  fl = j['frame_lists']
-                  print('  ', e.get('location'), 'lists', len(fl), 'last frames', [(x['sv'], x['ev'], [i['id'] for i in x['images']]) for x in fl[-1]['frames']][-3:])
+                  t = e.get('type')
+                  seen[t] = seen.get(t, 0) + 1
+                  if seen[t] <= 2:
+                      print('  --', {k: (str(v)[:900]) for k, v in e.items()})
+              print('  counts', seen)
           PY
-          RID=$(python3 -c "
+          g awc-metar-bbox.json "https://aviationweather.gov/api/data/metar?bbox=48.9,-98.2,50.9,-95.2&format=json"
+          g awc-metar-bbox-us.json "https://aviationweather.gov/api/data/metar?bbox=47,-98.2,49,-96&format=json"
+          g awc-windtemp.txt "https://aviationweather.gov/api/data/windtemp?region=chi&level=low&fcst=06"
+          g awc-windtemp-all.txt "https://aviationweather.gov/api/data/windtemp?region=all&level=low&fcst=06"
+          g awc-airsigmet.json "https://aviationweather.gov/api/data/airsigmet?format=json"
+          g awc-gairmet.json "https://aviationweather.gov/api/data/gairmet?format=json"
+          g awc-pirep.json "https://aviationweather.gov/api/data/pirep?id=KMSP&distance=150&age=6&format=json"
+          g awc-pirep-raw.txt "https://aviationweather.gov/api/data/pirep?id=KMSP&distance=150&age=6&format=raw"
+          g awc-stationinfo.json "https://aviationweather.gov/api/data/stationinfo?bbox=48.9,-98.2,50.9,-95.2&format=json"
+          python3 - <<'PY' | tee awc-text.txt
           import json
-          c=json.load(open('cfps-all-cywg.json'))
-          for e in c['data']:
-              if 'CAPPI_SNOW' in e['location']:
-                  t=json.loads(e['text']); print(t['frame_lists'][-1]['frames'][-1]['images'][-1]['id'])
-          ")
-          curl -sS -L -m 40 -A "$UA" -D radar-headers.txt "https://plan.navcanada.ca/weather/images/$RID.image" -o cfps-radar.bin -w "cfps-radar %{http_code} %{content_type} %{size_download}\n" | tee -a http.txt
-          curl -sS -L -m 40 -A "$UA" -I "https://radar.weather.gov/ridge/standard/KMVX_0.gif" -o nws-headers.txt -w "nws head %{http_code}\n" | tee -a http.txt
-          g nws-points-ak.json "https://api.weather.gov/points/61.1744,-149.9964"
-          g nws-points-hi.json "https://api.weather.gov/points/21.3187,-157.9225"
-          python3 -c "
-          import json
-          for f in ('nws-points-ak.json','nws-points-hi.json'):
-              p=json.load(open(f))['properties']; print(f, p.get('radarStation'))
-          " | tee -a http.txt || true
-          g nws-pahg.gif "https://radar.weather.gov/ridge/standard/PAHG_0.gif"
-          cp cfps-all-cywg.json keep-cfps-all-cywg.json
-          cp nws-points-ak.json keep-nws-points.json
-          file *.png *.gif *.bin 2>/dev/null | tee files.txt
+          for f in ('awc-metar-bbox.json','awc-metar-bbox-us.json','awc-airsigmet.json','awc-gairmet.json','awc-pirep.json','awc-stationinfo.json'):
+              try:
+                  c = json.load(open(f))
+              except Exception as e:
+                  print(f, 'ERR', e, open(f).read()[:200]); continue
+              print('==', f, type(c).__name__, len(c))
+              for e in (c[:2] if isinstance(c, list) else [c]):
+                  print('  --', json.dumps(e)[:1200])
+              if 'metar-bbox' in f or 'stationinfo' in f:
+                  print('  ids', [(e.get('icaoId'), e.get('lat'), e.get('lon')) for e in c][:40])
+          PY
+          head -c 1500 awc-windtemp.txt | tee -a awc-text.txt
+          grep -n -E "^(GFK|INL|FAR|BIS|MOT) " awc-windtemp-all.txt | head | tee -a awc-text.txt
+          head -c 600 awc-pirep-raw.txt | tee -a awc-text.txt
           ls -la | tee ls.txt
-          find . -size +3M -delete
+          find . -size +1M -delete
           git init -q
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
