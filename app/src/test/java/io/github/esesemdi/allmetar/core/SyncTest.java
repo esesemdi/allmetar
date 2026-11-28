@@ -632,6 +632,13 @@ public class SyncTest {
                 + (ms - 20L * 86400000L) + ",\"POOState\":\"US-MN\"},\"geometry\":{\"x\":-97.24,\"y\":49.0}},"
                 + "{\"attributes\":{\"IncidentSize\":null,\"PercentContained\":null,\"ModifiedOnDateTime_dt\":" + ms
                 + ",\"POOState\":\"US-MN\"},\"geometry\":{\"x\":-97.24,\"y\":49.86}}]}";
+        int asksBefore = f.urls.size();
+        sync.refreshAll();
+        assertEquals("a second refresh right away does not ask the fire services again", 11, store.get("CYWG").fireCount);
+        for (String u : f.urls.subList(asksBefore, f.urls.size())) {
+            assertTrue(u, !u.contains("hotspots_last24hrs") && !u.contains("FeatureServer"));
+        }
+        f.now += 3600;
         sync.refreshAll();
         s = store.get("CYWG");
         assertEquals(13, s.fireCount);
@@ -653,6 +660,7 @@ public class SyncTest {
 
         f.reported = "{\"error\":{\"code\":400,\"message\":\"Invalid query\"}}";
         f.reportedUs = "{\"error\":{\"code\":400,\"message\":\"Invalid query\"}}";
+        f.now += 3600;
         sync.refreshAll();
         assertEquals("error answers change nothing", 13, store.get("CYWG").fireCount);
         boolean asked = false;

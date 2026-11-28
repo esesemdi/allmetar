@@ -13,7 +13,14 @@ dump() {
   for try in 1 2 3 4; do
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
     adb exec-out cat /sdcard/ui.xml > ui.xml
-    # a slow emulator sometimes shows "<some system app> isn't responding" on top of everything
+    # A slow emulator sometimes shows "<some system app> isn't responding" on top of everything.
+    # That dialog is a window of its own, so the dump of the app's window does not show it.
+    if adb shell dumpsys window windows 2> /dev/null | grep -q "Application Not Responding"; then
+      echo "dismissing a system not-responding dialog (Wait)" | tee -a "$OUT/notes.txt"
+      adb shell input tap 400 1360
+      sleep 3
+      continue
+    fi
     if grep -q "isn&apos;t responding\|isn't responding" ui.xml; then
       local xy
       if xy=$(python3 tools/ui_find.py ui.xml text Wait); then
@@ -164,6 +171,8 @@ add_station() {
 
 adb install -r allmetar.apk || exit 1
 adb logcat -c
+# no "isn't responding" dialogs from the emulator's own apps over the app under test
+adb shell settings put global hide_error_dialogs 1
 sleep 20   # let the freshly booted system settle
 adb shell am start -W -n $PKG/.MainActivity
 sleep 4

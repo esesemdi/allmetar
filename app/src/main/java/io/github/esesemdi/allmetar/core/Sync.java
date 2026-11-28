@@ -46,6 +46,8 @@ public final class Sync {
     private static final long KEEP_METARS = (HISTORY_DAYS + 1) * DAY;
     private static final long KEEP_TAFS = 36 * HOUR;
     private static final long KEEP_AREA = HISTORY_DAYS * DAY;
+    /** Fires are looked up again only after this many seconds. */
+    private static final long FIRES_EVERY = 10 * 60;
     /** How often a location without reports of its own is checked for a nearby station. */
     private static final long NEAR_EVERY = 7 * DAY;
     private static final double NEAR_METAR_NM = 60;
@@ -617,6 +619,9 @@ public final class Sync {
             return;
         }
         final long now = clock.nowSec();
+        if (st.hotspotsAt > 0 && now - st.hotspotsAt < FIRES_EVERY) {
+            return; // refreshing twice in a row need not ask the fire services twice
+        }
         try {
             pause();
             final FireMap.Hotspots found = FireMap.parseHotspots(http.get(FireMap.hotspotsUrl(at[0], at[1])), at[0], at[1]);
