@@ -19,97 +19,55 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- CFPS GFA
-          g cfps-gfa-cywg.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYWG&image=GFA/CLDWX&image=GFA/TURBC"
-          g cfps-gfa-cyvr.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYVR&image=GFA/CLDWX"
-          g cfps-gfa-kgfk.json "https://plan.navcanada.ca/weather/api/alpha/?site=KGFK&image=GFA/CLDWX&image=GFA/TURBC"
-          g cfps-gfa-cjl5.json "https://plan.navcanada.ca/weather/api/alpha/?site=CJL5&image=GFA/CLDWX"
-          for p in "RADAR" "RADAR/COMPOSITE" "RADAR/COMPOSITE/RAIN" "RADAR/CAPPI/RAIN" "RADAR/CAPPI" "COMPOSITE_RADAR" "RADAR/ECHOTOP" "RADAR/RAIN" "LGF" "SATELLITE" "LIGHTNING" "TURBULENCE" "SIG_WX" "SIGWX"; do
-            n=$(echo "$p" | tr '/' '_')
-            g "cfps-try-$n.json" "https://plan.navcanada.ca/weather/api/alpha/?site=CYWG&image=$p"
+          # --- round 2
+          for r in us ne e se nc c sc nw w sw ak hi; do
+            curl -sS -L -m 40 -A "$UA" -I "https://aviationweather.gov/data/products/gfa/F03_gfa_clouds_$r.png" -o h.txt -w "clouds $r %{http_code}\n" | tee -a http.txt
+            grep -i -E "last-modified|cache-control|content-length" h.txt | tr -d '\r' | tr '\n' ' ' | tee -a http.txt; echo | tee -a http.txt
+            curl -sS -L -m 40 -A "$UA" -I "https://aviationweather.gov/data/products/gfa/F03_gfa_sfc_$r.png" -o h.txt -w "sfc $r %{http_code}\n" | tee -a http.txt
           done
-          # --- CFPS web app scripts: look for image parameter names
-          g wxrecall.html "https://plan.navcanada.ca/wxrecall/"
-          grep -o -E '(src|href)="[^"]+\.(js|json)[^"]*"' wxrecall.html | tee scripts.txt || true
-          mkdir js
-          i=0
-          for s in $(grep -o -E 'src="[^"]+\.js[^"]*"' wxrecall.html | sed -E 's/src="([^"]+)"/\1/'); do
-            i=$((i+1))
-            case "$s" in http*) u="$s";; /*) u="https://plan.navcanada.ca$s";; *) u="https://plan.navcanada.ca/wxrecall/$s";; esac
-            curl -sS -L -m 60 -A "$UA" "$u" -o "js/$i.js" -w "js/$i $u %{http_code} %{size_download}\n" | tee -a http.txt
+          for h in F00 F01 F03 F06 F09 F12 F15 F18 F21; do
+            curl -sS -L -m 40 -A "$UA" -I "https://aviationweather.gov/data/products/gfa/${h}_gfa_clouds_nc.png" -o h.txt -w "hour $h %{http_code}\n" | tee -a http.txt
           done
-          grep -o -h -E '.{120}(RADAR|GFA/|image=|/images/|COMPOSITE|CLDWX).{160}' js/*.js 2>/dev/null | head -c 60000 > js-grep.txt || true
-          grep -o -h -E '"[A-Z_]+(/[A-Za-z0-9_.-]+)+"' js/*.js 2>/dev/null | sort -u | head -400 > js-paths.txt || true
-          rm -rf js wxrecall.html
-          # --- one GFA image
-          python3 - <<'PY' > gfa-ids.txt
+          for r in nw sw se; do
+            g awc-$r.png "https://aviationweather.gov/data/products/gfa/F03_gfa_clouds_$r.png"
+          done
+          g awc-sfc-us.png "https://aviationweather.gov/data/products/gfa/F03_gfa_sfc_us.png"
+          g cfps-all-cywg.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYWG&image=GFA/CLDWX&image=GFA/TURBC&image=RADAR/CAPPI_RAIN&image=RADAR/CAPPI_SNOW"
+          g cfps-all-cyrb.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYRB&image=GFA/CLDWX&image=GFA/TURBC&image=RADAR/CAPPI_RAIN&image=RADAR/CAPPI_SNOW"
+          g cfps-all-cyyz.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYYZ&image=GFA/CLDWX&image=GFA/TURBC&image=RADAR/CAPPI_RAIN&image=RADAR/CAPPI_SNOW"
+          g cfps-all-ckk7.json "https://plan.navcanada.ca/weather/api/alpha/?site=CKK7&image=GFA/CLDWX&image=GFA/TURBC&image=RADAR/CAPPI_RAIN&image=RADAR/CAPPI_SNOW"
+          g cfps-all-cyhz.json "https://plan.navcanada.ca/weather/api/alpha/?site=CYHZ&image=GFA/CLDWX&image=RADAR/CAPPI_RAIN"
+          python3 - <<'PY' | tee cfps-all.txt
           import json
-          for f in ('cfps-gfa-cywg.json','cfps-gfa-cyvr.json','cfps-gfa-kgfk.json','cfps-gfa-cjl5.json'):
-              try:
-                  c = json.load(open(f))
-              except Exception as e:
-                  print(f, 'ERR', e); continue
-              print(f, json.dumps(c.get('meta'))[:400])
+          for f in ('cfps-all-cywg.json','cfps-all-cyrb.json','cfps-all-cyyz.json','cfps-all-ckk7.json','cfps-all-cyhz.json'):
+              c = json.load(open(f))
+              print(f, json.dumps(c.get('meta')))
               for e in c.get('data', []):
-                  t = e.get('text')
-                  print(' ', e.get('type'), e.get('location'), e.get('startValidity'), e.get('endValidity'), (t or '')[:1500])
+                  j = json.loads(e['text'])
+                  fl = j['frame_lists']
+                  print('  ', e.get('location'), 'lists', len(fl), 'last frames', [(x['sv'], x['ev'], [i['id'] for i in x['images']]) for x in fl[-1]['frames']][-3:])
           PY
-          ID=$(python3 -c "
+          RID=$(python3 -c "
           import json
-          c=json.load(open('cfps-gfa-cywg.json'))
-          t=json.loads(c['data'][0]['text'])
-          fl=t['frame_lists'][-1]
-          print(fl['frames'][0]['images'][-1]['id'])
-          " 2>/dev/null || true)
-          echo "first id: $ID" | tee -a http.txt
-          if [ -n "$ID" ]; then
-            g gfa-sample.bin "https://plan.navcanada.ca/weather/images/$ID.image"
-            file gfa-sample.bin | tee -a http.txt
-          fi
-          # --- GeoMet radar
-          g geomet-rsno-cywg.png "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RADAR_1KM_RSNO&STYLES=&CRS=EPSG:4326&BBOX=47.4,-100.9,52.4,-93.5&WIDTH=900&HEIGHT=900&FORMAT=image/png"
-          g geomet-rrai-cywg.png "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RADAR_1KM_RRAI&STYLES=&CRS=EPSG:4326&BBOX=47.4,-100.9,52.4,-93.5&WIDTH=900&HEIGHT=900&FORMAT=image/png"
-          g geomet-rrai-na.png "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RADAR_1KM_RRAI&STYLES=&CRS=EPSG:4326&BBOX=24,-130,62,-52&WIDTH=1560&HEIGHT=760&FORMAT=image/png"
-          g geomet-rsno-na.png "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RADAR_1KM_RSNO&STYLES=&CRS=EPSG:4326&BBOX=24,-130,62,-52&WIDTH=1560&HEIGHT=760&FORMAT=image/png"
-          g geomet-cov-na.png "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RADAR_COVERAGE_RRAI.INV&STYLES=&CRS=EPSG:4326&BBOX=24,-130,62,-52&WIDTH=1560&HEIGHT=760&FORMAT=image/png"
-          g geomet-ptype-na.png "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=Radar_1km_SfcPrecipType&STYLES=&CRS=EPSG:4326&BBOX=24,-130,62,-52&WIDTH=1560&HEIGHT=760&FORMAT=image/png"
-          g geomet-legend-rrai.png "https://geo.weather.gc.ca/geomet?version=1.3.0&service=WMS&request=GetLegendGraphic&sld_version=1.1.0&layer=RADAR_1KM_RRAI&format=image/png&STYLE=RADARURPPRECIPR14-LINEAR"
-          g geomet-legend-rsno.png "https://geo.weather.gc.ca/geomet?version=1.3.0&service=WMS&request=GetLegendGraphic&sld_version=1.1.0&layer=RADAR_1KM_RSNO&format=image/png"
-          g geomet-legend-ptype.png "https://geo.weather.gc.ca/geomet?version=1.3.0&service=WMS&request=GetLegendGraphic&sld_version=1.1.0&layer=Radar_1km_SfcPrecipType&format=image/png"
-          g geomet-caps-rrai.xml "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetCapabilities&layer=RADAR_1KM_RRAI"
-          g geomet-caps-ptype.xml "https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetCapabilities&layer=Radar_1km_SfcPrecipType"
-          # --- Datamart GIFs
-          g dd-cappi-caswl.html "https://dd.weather.gc.ca/today/radar/CAPPI/GIF/CASWL/"
-          g dd-dpqpe-caswl.html "https://dd.weather.gc.ca/today/radar/DPQPE/GIF/CASWL/"
-          g dd-radar-root.html "https://dd.weather.gc.ca/today/radar/"
-          g dd-cappi-root.html "https://dd.weather.gc.ca/today/radar/CAPPI/GIF/"
-          g dd-dpqpe-root.html "https://dd.weather.gc.ca/today/radar/DPQPE/GIF/"
-          L=$(grep -o -E 'href="[^"]+\.gif"' dd-dpqpe-caswl.html | sed -E 's/href="([^"]+)"/\1/' | grep -v A11Y | tail -1)
-          [ -n "$L" ] && g dd-dpqpe-latest.gif "https://dd.weather.gc.ca/today/radar/DPQPE/GIF/CASWL/$L"
-          L=$(grep -o -E 'href="[^"]+\.gif"' dd-cappi-caswl.html | sed -E 's/href="([^"]+)"/\1/' | grep -v A11Y | tail -1)
-          [ -n "$L" ] && g dd-cappi-latest.gif "https://dd.weather.gc.ca/today/radar/CAPPI/GIF/CASWL/$L"
-          for f in dd-cappi-caswl.html dd-dpqpe-caswl.html; do grep -o -E 'href="[^"]+"' $f | tail -12 > $f.tail.txt; wc -c $f; done
-          rm -f dd-cappi-caswl.html dd-dpqpe-caswl.html
-          # --- US
-          for r in us nc ne c; do
-            g awc-gfa-clouds-$r.png "https://aviationweather.gov/data/products/gfa/F03_gfa_clouds_$r.png"
-          done
-          g awc-gfa-sfc-nc.png "https://aviationweather.gov/data/products/gfa/F03_gfa_sfc_nc.png"
-          g awc-gfa-clouds-nc-06.png "https://aviationweather.gov/data/products/gfa/F06_gfa_clouds_nc.png"
-          g awc-gfa-page.html "https://aviationweather.gov/gfa/"
-          g awc-prog.gif "https://aviationweather.gov/data/products/progs/F006_wpc_sfc.gif"
-          g awc-sigwx-low.gif "https://aviationweather.gov/data/products/swl/ll_12_4_cl_new.gif"
-          g nws-kmvx.gif "https://radar.weather.gov/ridge/standard/KMVX_0.gif"
-          g nws-conus.gif "https://radar.weather.gov/ridge/standard/CONUS_0.gif"
-          g nws-points.json "https://api.weather.gov/points/47.9493,-97.1761"
+          c=json.load(open('cfps-all-cywg.json'))
+          for e in c['data']:
+              if 'CAPPI_SNOW' in e['location']:
+                  t=json.loads(e['text']); print(t['frame_lists'][-1]['frames'][-1]['images'][-1]['id'])
+          ")
+          curl -sS -L -m 40 -A "$UA" -D radar-headers.txt "https://plan.navcanada.ca/weather/images/$RID.image" -o cfps-radar.bin -w "cfps-radar %{http_code} %{content_type} %{size_download}\n" | tee -a http.txt
+          curl -sS -L -m 40 -A "$UA" -I "https://radar.weather.gov/ridge/standard/KMVX_0.gif" -o nws-headers.txt -w "nws head %{http_code}\n" | tee -a http.txt
+          g nws-points-ak.json "https://api.weather.gov/points/61.1744,-149.9964"
+          g nws-points-hi.json "https://api.weather.gov/points/21.3187,-157.9225"
           python3 -c "
           import json
-          p=json.load(open('nws-points.json'))['properties']
-          print({k:p.get(k) for k in ('radarStation','cwa','gridId','timeZone')})
-          " | tee nws-points.txt || true
+          for f in ('nws-points-ak.json','nws-points-hi.json'):
+              p=json.load(open(f))['properties']; print(f, p.get('radarStation'))
+          " | tee -a http.txt || true
+          g nws-pahg.gif "https://radar.weather.gov/ridge/standard/PAHG_0.gif"
+          cp cfps-all-cywg.json keep-cfps-all-cywg.json
+          cp nws-points-ak.json keep-nws-points.json
           file *.png *.gif *.bin 2>/dev/null | tee files.txt
           ls -la | tee ls.txt
-          # keep things small
           find . -size +3M -delete
           git init -q
           git config user.name "github-actions[bot]"
