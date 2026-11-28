@@ -1,6 +1,7 @@
 package io.github.esesemdi.allmetar;
 
 import android.content.Context;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -11,12 +12,16 @@ import android.widget.Scroller;
 
 /** Pages laid side by side; a sideways swipe moves between them. */
 final class Pager extends ViewGroup {
+    private static final String TAG = "AllMetarPager";
+    private static final boolean DEBUG = true;
+
     interface Listener {
         void onPage(int index);
     }
 
     private final Scroller scroller;
     private final int slop;
+    private final int touchSlop;
     private final int minFling;
     private final int maxFling;
     private VelocityTracker tracker;
@@ -26,11 +31,14 @@ final class Pager extends ViewGroup {
     private float downY;
     private float lastX;
     private boolean dragging;
+    /** The finger has started moving up or down: this gesture belongs to the page. */
+    private boolean vertical;
 
     Pager(Context c) {
         super(c);
         ViewConfiguration vc = ViewConfiguration.get(c);
         slop = vc.getScaledPagingTouchSlop();
+        touchSlop = vc.getScaledTouchSlop();
         minFling = vc.getScaledMinimumFlingVelocity() * 4;
         maxFling = vc.getScaledMaximumFlingVelocity();
         scroller = new Scroller(c, new DecelerateInterpolator(1.8f));
@@ -131,15 +139,25 @@ final class Pager extends ViewGroup {
                 downX = e.getX();
                 downY = e.getY();
                 lastX = downX;
+                vertical = false;
                 dragging = !scroller.isFinished();
                 if (dragging) {
                     scroller.abortAnimation();
                 }
+                if (DEBUG) {
+                    Log.d(TAG, "down x=" + downX + " y=" + downY + " dragging=" + dragging + " page=" + page);
+                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 track(e);
-                if (!dragging) {
-                    startsDrag(e);
+                if (!dragging && !startsDrag(e)) {
+                    float dy = Math.abs(e.getY() - downY);
+                    if (dy > touchSlop && dy >= Math.abs(e.getX() - downX)) {
+                        vertical = true;
+                    }
+                }
+                if (DEBUG) {
+                    Log.d(TAG, "move x=" + e.getX() + " y=" + e.getY() + " dragging=" + dragging + " vertical=" + vertical);
                 }
                 break;
             case MotionEvent.ACTION_UP:
@@ -190,8 +208,27 @@ final class Pager extends ViewGroup {
         }
     }
 
+    /**
+     * A page that is still gliding from an earlier scroll asks, the moment it is touched, that
+     * nobody takes the gesture away from it. Honoured only once the finger really moves up or
+     * down; until then a sideways swipe must still be able to turn the page.
+     */
+    @Override
+    public void requestDisallowInterceptTouchEvent(boolean disallow) {
+        if (DEBUG) {
+            Log.d(TAG, "disallow=" + disallow + " vertical=" + vertical + " dragging=" + dragging);
+        }
+        if (disallow && !vertical && !dragging) {
+            return;
+        }
+        super.requestDisallowInterceptTouchEvent(disallow);
+    }
+
     /** Ends a drag on the nearest page, or on the next one in the direction of a flick. */
     private void settle(float velocityX) {
+        if (DEBUG) {
+            Log.d(TAG, "settle v=" + velocityX + " scrollX=" + getScrollX() + " w=" + getWidth() + " page=" + page);
+        }
         dragging = false;
         int w = getWidth();
         if (w <= 0) {

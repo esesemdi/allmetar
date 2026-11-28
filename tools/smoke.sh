@@ -194,7 +194,9 @@ if scroll_to text "IMPORT CFS CHARTS"; then
   sleep 5
   shot file-picker
   if pick_file allmetar-test-charts.zip; then
-    sleep 8
+    sleep 2
+    shot charts-just-picked
+    sleep 6
     shot charts-imported
     if scroll_to content-desc "AERODROME SKETCH"; then
       adb shell input swipe 540 1500 540 1100 300; sleep 1
@@ -205,6 +207,9 @@ if scroll_to text "IMPORT CFS CHARTS"; then
       adb shell 'input tap 540 1300 & sleep 0.12; input tap 540 1300; wait'
       sleep 2
       shot chart-zoomed
+      tap text ROTATE
+      sleep 2
+      shot chart-rotated
       adb shell input keyevent 4
       sleep 2
       adb shell input swipe 540 1800 540 600 400; sleep 1
@@ -298,8 +303,11 @@ else
 fi
 
 # --- swipe back through the tabs; pull down to refresh inside a location
+shot back-from-fullscreen
+adb logcat -d -s AllMetarPager:D | tail -5 > "$OUT/pager-before.txt" 2>&1
 swipe_right
 sleep 2
+adb logcat -d -s AllMetarPager:D | tail -40 > "$OUT/pager-first-swipe.txt" 2>&1
 shot swiped-to-metar
 swipe_right
 sleep 2
@@ -438,7 +446,7 @@ fi
 
 # --- diagnostics
 adb logcat -d > logcat-all.txt 2>&1
-grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" logcat-all.txt | tail -400 > "$OUT/logcat.txt"
+grep -E "FATAL EXCEPTION|AndroidRuntime|$PKG" logcat-all.txt | grep -v -E "AccessibilityNodeInfoDumper|AllMetarPager" | cut -c1-400 | tail -300 > "$OUT/logcat.txt"
 if grep -A12 "FATAL EXCEPTION" logcat-all.txt | grep -q "$PKG"; then
   echo "CRASH" | tee -a "$OUT/problems.txt"
   grep -B2 -A40 "FATAL EXCEPTION" logcat-all.txt | head -200 > "$OUT/crash.txt"

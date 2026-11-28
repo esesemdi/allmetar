@@ -157,7 +157,8 @@ def aerodromes(entries):
         name = hm.group(1) if hm else header
         tail = hm.group(3).lower() if hm else ""
         kind = "water" if "water" in tail else "heli" if tail.strip() else "land"
-        out.append(dict(ident=ident, name=name, kind=kind, page=e["page"], y=e["y"], diag=diag, entry=e))
+        out.append(dict(ident=ident, name=name, kind=kind, prov=hm.group(2).upper() if hm else m.group(1),
+                        page=e["page"], y=e["y"], diag=diag, entry=e))
     return out
 
 
@@ -309,9 +310,14 @@ def owners(chart, fields):
     (or places) the chart is named after, e.g. all Calgary aerodromes for the Calgary chart.
     """
     place = chart["place"]
-    exact = [a for a in fields if plain(a["name"]) == plain(place)]
-    if exact:
-        return exact
+    province = re.search(r"\((%s)\)" % "|".join(PROVS), place)
+    if province:  # "TRENTON (ON)": not the Trenton in Nova Scotia
+        fields = [a for a in fields if a["prov"] == province.group(1)]
+    # helicopter procedures at an aeroplane aerodrome are filed under "<NAME> HELI"
+    for wanted in (place, re.sub(r"\s+HELI$", "", place, flags=re.I)):
+        exact = [a for a in fields if plain(a["name"]) == plain(wanted)]
+        if exact:
+            return exact
     kinds = ("heli",) if chart["heli"] else ("land", "water")
     pools = [[a for a in fields if a["kind"] in kinds], fields]
     parts = [place] + [p for p in re.split(r"\s*(?:/|&| - )\s*", place) if p.strip()]
@@ -383,7 +389,7 @@ def main():
     print("procedure charts %d (%d pictures), not matched to an aerodrome %d:" % (len(charts), n, len(unowned)))
     for u in unowned:
         print("   ", u)
-    with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_STORED) as z:
+    with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("pack.json", json.dumps({"edition": name, "charts": pack}, separators=(",", ":")))
         for fname, data in files.items():
             z.writestr(fname, data)

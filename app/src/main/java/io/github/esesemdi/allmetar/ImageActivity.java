@@ -20,7 +20,7 @@ import android.widget.TextView;
 
 import java.io.File;
 
-/** One picture on the whole screen: pinch to zoom, drag to move, double tap to zoom in and back. */
+/** One picture on the whole screen: pinch to zoom, drag to move, double tap to zoom in and back, turn. */
 public final class ImageActivity extends Activity {
     private static final String EXTRA_PATH = "path";
     private static final String EXTRA_TITLE = "title";
@@ -54,7 +54,7 @@ public final class ImageActivity extends Activity {
         root.setBackgroundColor(Ui.BG);
         Ui.fitSystemBars(root);
         LinearLayout bar = Ui.row(this);
-        bar.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
+        bar.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         TextView back = Ui.action(this, "‹", v -> finish());
         back.setTextSize(24);
         back.setContentDescription("Back");
@@ -63,10 +63,11 @@ public final class ImageActivity extends Activity {
         TextView label = Ui.oneLine(Ui.text(this, title == null ? "" : title, 12, Ui.DIM, false));
         label.setLetterSpacing(0.14f);
         bar.addView(label, Ui.weighted());
+        final ZoomView view = new ZoomView(this, bitmap, getIntent().getBooleanExtra(EXTRA_INVERT, false));
+        view.setContentDescription(title);
+        bar.addView(Ui.action(this, "ROTATE", v -> view.turn()));
         root.addView(bar, Ui.fill());
         root.addView(Ui.divider(this));
-        ZoomView view = new ZoomView(this, bitmap, getIntent().getBooleanExtra(EXTRA_INVERT, false));
-        view.setContentDescription(title);
         root.addView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
     }
@@ -83,7 +84,7 @@ public final class ImageActivity extends Activity {
     }
 
     private static final class ZoomView extends View {
-        private final Bitmap bitmap;
+        private Bitmap bitmap;
         private final Matrix matrix = new Matrix();
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
         private final RectF bounds = new RectF();
@@ -132,6 +133,18 @@ public final class ImageActivity extends Activity {
 
         @Override
         protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            fit();
+        }
+
+        /** A quarter turn clockwise. */
+        void turn() {
+            Matrix quarter = new Matrix();
+            quarter.postRotate(90);
+            try {
+                bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), quarter, true);
+            } catch (OutOfMemoryError e) {
+                return;
+            }
             fit();
         }
 

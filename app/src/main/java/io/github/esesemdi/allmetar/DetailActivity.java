@@ -293,6 +293,10 @@ public final class DetailActivity extends Activity {
         }
         boolean busy = Sync.isBusy();
         String importing = Charts.progress();
+        if (importing == null) {
+            importing = "";
+        }
+        importing += "#" + Charts.changes(); // also changes when an import was over in an instant
         if (s != shown || busy != shownBusy) {
             Arrays.fill(dirty, true);
         }
@@ -309,8 +313,9 @@ public final class DetailActivity extends Activity {
             tabLabels[i].setTextColor(i == tab ? Ui.FG : Ui.DIM);
             tabMarks[i].setBackgroundColor(i == tab ? Ui.FG : Ui.BG);
         }
-        status.setVisibility(busy || importing != null ? View.VISIBLE : View.GONE);
-        status.setText(busy ? "UPDATING…" : importing != null ? importing : "");
+        String progress = Charts.progress();
+        status.setVisibility(busy || progress != null ? View.VISIBLE : View.GONE);
+        status.setText(busy ? "UPDATING…" : progress != null ? progress : "");
 
         if (tab == 2) {
             // looking at the pictures is what starts their download

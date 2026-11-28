@@ -45,6 +45,7 @@ final class Charts {
     private static Map<String, List<String[]>> index;
     private static String edition = "";
     private static volatile String progress;
+    private static volatile int changes;
 
     private Charts() {
     }
@@ -115,6 +116,11 @@ final class Charts {
     /** A short text while a pack is being imported, otherwise null. */
     static String progress() {
         return progress;
+    }
+
+    /** Goes up every time an import ends, so screens know to look at the charts again. */
+    static int changes() {
+        return changes;
     }
 
     private static boolean safeName(String name) {
@@ -195,6 +201,7 @@ final class Charts {
                 result = "Not imported: this is not an AllMetar chart pack.";
             }
             progress = null;
+            changes++;
             final String message = result;
             App.ui(() -> Toast.makeText(app, message, Toast.LENGTH_LONG).show());
             App.notifyChanged(app);
