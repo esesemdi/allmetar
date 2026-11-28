@@ -153,26 +153,29 @@ public final class TripActivity extends Activity {
                 distance += dist;
             }
             if (!Double.isNaN(tc)) {
-                sb.append(sb.length() > 0 ? "  ·  " : "").append("TC ").append(Tools.deg(tc));
+                sb.append(sb.length() > 0 ? "  \u00b7  " : "").append("TC ").append(Tools.deg(tc));
             }
             E6B.Track t = Double.isNaN(tc) || Double.isNaN(speed) ? null
                     : E6B.windCorrection(tc, speed, Double.isNaN(wdir) ? 0 : wdir, Double.isNaN(wspd) ? 0 : wspd);
+            String flown = null;
             if (t != null && !Double.isNaN(dist)) {
                 double legMinutes = dist / t.groundSpeed * 60.0;
                 minutes += legMinutes;
-                sb.append("  ·  ").append(Double.isNaN(variation) ? "TH " + Tools.deg(t.heading)
+                sb.append("  \u00b7  ").append(Double.isNaN(variation) ? "TH " + Tools.deg(t.heading)
                         : "MH " + Tools.deg(E6B.magnetic(t.heading, variation)));
-                sb.append("  ·  GS ").append(Tools.n(t.groundSpeed, 0));
-                sb.append("  ·  ").append(Tools.time(legMinutes));
-                if (!Double.isNaN(flow)) {
-                    sb.append("  ·  FUEL ").append(Tools.n(flow * legMinutes / 60.0, 1));
-                }
+                flown = "GS " + Tools.n(t.groundSpeed, 0) + " KT  \u00b7  " + Tools.time(legMinutes)
+                        + (Double.isNaN(flow) ? "" : "  \u00b7  FUEL " + Tools.n(flow * legMinutes / 60.0, 1));
             } else {
                 complete = false;
             }
             TextView detail = Ui.text(this, sb.length() == 0 ? "TAP TO FILL IN" : sb.toString(), 12, Ui.DIM, true);
             detail.setPadding(0, Ui.dp(this, 4), 0, 0);
             item.addView(detail, Ui.fill());
+            if (flown != null) {
+                TextView second = Ui.text(this, flown, 12, Ui.DIM, true);
+                second.setPadding(0, Ui.dp(this, 2), 0, 0);
+                item.addView(second, Ui.fill());
+            }
             item.setOnClickListener(v -> edit(index));
             list.addView(item, Ui.fill());
             list.addView(Ui.divider(this));

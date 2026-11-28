@@ -344,10 +344,28 @@ else
   echo "NO GFA PICTURE" | tee -a "$OUT/problems.txt"
   shot no-gfa
 fi
+if scroll_to content-desc "Fire and smoke"; then
+  adb shell input swipe 540 1700 540 1000 300; sleep 8
+  shot cywg-fire
+  tap text ALOFT; sleep 2
+  tap text "+24H"; sleep 8
+  shot cywg-fire-aloft-24h
+  tap content-desc "Fire and smoke"; sleep 3
+  shot fire-fullscreen
+  adb shell 'input tap 300 900 & sleep 0.12; input tap 300 900; wait'
+  sleep 2
+  shot fire-zoomed
+  adb shell input keyevent 4
+  sleep 2
+else
+  echo "NO FIRE AND SMOKE MAP" | tee -a "$OUT/problems.txt"
+  shot no-fire-map
+fi
 if scroll_to text "UPPER WINDS"; then
   adb shell input swipe 540 1700 540 800 300; sleep 2
   shot cywg-upper-winds
-  if tap_if text '/\d\d \d\dZ' TextView 1; then sleep 2; shot cywg-upper-winds-next; fi
+  # the periods of the GFA charts may still be on screen above those of the winds
+  if tap_if text '/\d\d \d\dZ' TextView 4 || tap_if text '/\d\d \d\dZ' TextView 1; then sleep 2; shot cywg-upper-winds-next; fi
 else
   echo "NO UPPER WINDS SECTION" | tee -a "$OUT/problems.txt"
 fi
@@ -390,6 +408,10 @@ shot kgfk-wx-2
 tap text GFA
 sleep 8
 shot kgfk-gfa
+if scroll_to content-desc "Fire and smoke"; then
+  adb shell input swipe 540 1700 540 1000 300; sleep 8
+  shot kgfk-fire
+fi
 if scroll_to text "UPPER WINDS"; then shot kgfk-gfa-end; fi
 adb shell input keyevent 4
 sleep 2

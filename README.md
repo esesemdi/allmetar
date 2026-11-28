@@ -26,6 +26,8 @@ Long-press the widget to change its location later.
 | WX, History | One METAR every 3 hours for the past 7 days, and the area reports that are over | as above |
 | GFA | Radar still and graphic area forecast (Canada) | NAV CANADA CFPS |
 | GFA | Radar still and regional forecast charts (contiguous US) | weather.gov, aviationweather.gov |
+| GFA | Fire and smoke: hotspots of the last 24 hours and fires still burning within 300 NM, with the smoke forecast up to 48 hours ahead | Canadian Wildland Fire Information System (Natural Resources Canada), Environment and Climate Change Canada (FireWork) |
+| GFA | Fires within 100 NM that the fire agencies report as not out: distance, size, stage of control | CWFIS active fires, as republished by Esri Canada |
 | GFA | Upper winds and temperatures (Canada) | NAV CANADA CFPS |
 | Aerodrome | Pressure and density altitude, wind along each runway, daylight | worked out from the latest METAR |
 | Aerodrome | Frequencies, runways, elevation | OurAirports (bundled, community data) |
@@ -49,6 +51,13 @@ its own.
 location has its own targets for ceiling, visibility, temperature, wind and gust, each "at or
 below" or "at or above" a value. When a new TAF starts to forecast one of them you get a
 notification, once per target until the forecast drops it again.
+
+On the fire and smoke map the stars are satellite hotspots (red: seen in the last 6 hours, orange:
+6 to 12, yellow: 12 to 24), the outlined patches are fires that had a hotspot in the last three days,
+and the rings are 100 and 200 NM from the aerodrome. SURFACE colours the smoke by the visibility it
+leaves at the surface, in statute miles; ALOFT shows how much smoke there is in the whole column of
+air. It is a model forecast: expect the edges of a plume to be off by tens of miles. Hotspots are
+anything hot enough to be seen from orbit, so crop burning and prescribed fires show too.
 
 Runway numbers are magnetic and METAR winds are true, so the wind along each runway uses the
 magnetic variation at the aerodrome (WMM2025). Runway numbers are rounded to 10 degrees: treat the

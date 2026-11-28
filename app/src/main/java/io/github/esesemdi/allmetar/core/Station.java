@@ -56,6 +56,15 @@ public final class Station {
     /** Upper wind forecasts, earliest period first. */
     public final List<Area.Winds> winds;
     public final long windsAt;
+    /** Satellite hotspots within 100 NM in the last 24 hours; -1 when not looked up yet. */
+    public final int hotspots;
+    /** Distance and direction to the nearest of them, e.g. "34 NM NE"; "" when there are none. */
+    public final String hotspotNear;
+    public final long hotspotsAt;
+    /** Wildfires within 100 NM that the fire agencies report as not out, nearest first. */
+    public final List<FireMap.Fire> fires;
+    /** How many of those there are in all (the list keeps the nearest); -1 when not looked up yet. */
+    public final int fireCount;
 
     private Station(Edit e) {
         this.id = e.id;
@@ -87,6 +96,11 @@ public final class Station {
         this.areaError = e.areaError;
         this.winds = Collections.unmodifiableList(new ArrayList<>(e.winds));
         this.windsAt = e.windsAt;
+        this.hotspots = e.hotspots;
+        this.hotspotNear = e.hotspotNear == null ? "" : e.hotspotNear;
+        this.hotspotsAt = e.hotspotsAt;
+        this.fires = Collections.unmodifiableList(new ArrayList<>(e.fires));
+        this.fireCount = e.fireCount;
     }
 
     public static Station create(String id, String name, Airport airport) {
@@ -127,6 +141,11 @@ public final class Station {
         e.areaError = areaError;
         e.winds = new ArrayList<>(winds);
         e.windsAt = windsAt;
+        e.hotspots = hotspots;
+        e.hotspotNear = hotspotNear;
+        e.hotspotsAt = hotspotsAt;
+        e.fires = new ArrayList<>(fires);
+        e.fireCount = fireCount;
         return e;
     }
 
@@ -182,6 +201,11 @@ public final class Station {
         public String areaError;
         public List<Area.Winds> winds = new ArrayList<>();
         public long windsAt;
+        public int hotspots = -1;
+        public String hotspotNear = "";
+        public long hotspotsAt;
+        public List<FireMap.Fire> fires = new ArrayList<>();
+        public int fireCount = -1;
 
         public Station build() {
             return new Station(this);
@@ -365,6 +389,15 @@ public final class Station {
         }
         m.put("winds", a);
         m.put("windsAt", windsAt);
+        m.put("hotspots", hotspots);
+        m.put("hotspotNear", hotspotNear);
+        m.put("hotspotsAt", hotspotsAt);
+        List<Object> reported = new ArrayList<>();
+        for (FireMap.Fire f : fires) {
+            reported.add(f.toJson());
+        }
+        m.put("fires", reported);
+        m.put("fireCount", fireCount);
         return m;
     }
 
@@ -432,6 +465,13 @@ public final class Station {
             e.winds.add(Area.Winds.fromJson(Json.obj(o)));
         }
         e.windsAt = Json.lng(m, "windsAt", 0);
+        e.hotspots = (int) Json.lng(m, "hotspots", -1);
+        e.hotspotNear = Json.str(m, "hotspotNear", "");
+        e.hotspotsAt = Json.lng(m, "hotspotsAt", 0);
+        for (Object o : Json.arr(m.get("fires"))) {
+            e.fires.add(FireMap.Fire.fromJson(Json.obj(o)));
+        }
+        e.fireCount = (int) Json.lng(m, "fireCount", -1);
         return e.build();
     }
 }

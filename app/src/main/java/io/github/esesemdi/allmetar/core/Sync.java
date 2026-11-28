@@ -133,6 +133,7 @@ public final class Sync {
                     ok &= notams(id);
                     ok &= area(id);
                     ok &= winds(id);
+                    fires(id);
                 }
                 return ok;
             }
@@ -165,6 +166,7 @@ public final class Sync {
                 ok &= area(id);
                 changed();
                 ok &= winds(id);
+                fires(id);
                 changed();
                 ok &= history(id);
                 return ok;
@@ -599,6 +601,48 @@ public final class Sync {
             return true;
         } catch (IOException | RuntimeException ex) {
             return false; // the last forecast stays
+        }
+    }
+
+    /**
+     * Wildfires near the location: what the satellites saw and what the fire agencies report.
+     * A side dish: when a fire service does not answer, what was known stays and the update as
+     * a whole still counts as done.
+     */
+    private void fires(final String id) {
+        Station st = store.get(id);
+        String country = st == null ? "" : st.country();
+        final double[] at = st == null ? null : st.position();
+        if (at == null || (!"CA".equals(country) && !"US".equals(country))) {
+            return;
+        }
+        final long now = clock.nowSec();
+        try {
+            pause();
+            final FireMap.Hotspots found = FireMap.parseHotspots(http.get(FireMap.hotspotsUrl(at[0], at[1])), at[0], at[1]);
+            store.update(id, new Store.Change() {
+                @Override
+                public void apply(Station.Edit e) {
+                    e.hotspots = found.count;
+                    e.hotspotNear = found.nearest();
+                    e.hotspotsAt = now;
+                }
+            });
+        } catch (IOException | RuntimeException ex) {
+            // stays as it was
+        }
+        try {
+            pause();
+            final List<FireMap.Fire> all = FireMap.parseReported(http.get(FireMap.reportedUrl(at[0], at[1])), at[0], at[1]);
+            store.update(id, new Store.Change() {
+                @Override
+                public void apply(Station.Edit e) {
+                    e.fireCount = all.size();
+                    e.fires = new ArrayList<>(all.subList(0, Math.min(all.size(), FireMap.MAX_FIRES)));
+                }
+            });
+        } catch (IOException | RuntimeException ex) {
+            // stays as it was
         }
     }
 

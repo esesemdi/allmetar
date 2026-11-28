@@ -39,6 +39,10 @@ public class SyncTest {
         String area;
         /** Answers to "which stations are around here": by product, "metar" or "taf". */
         final Map<String, String> near = new HashMap<>();
+        /** The fire service's hotspot table; null when it is out of order. */
+        String hotspots = "FID,lat,lon,rep_date,frp\n";
+        /** The list of fires the agencies report. */
+        String reported = "{\"features\":[]}";
 
         @Override
         public long nowSec() {
@@ -55,6 +59,15 @@ public class SyncTest {
             for (String kv : url.substring(url.indexOf('?') + 1).split("&")) {
                 String[] p = kv.split("=", 2);
                 q.put(p[0], p.length > 1 ? p[1] : "");
+            }
+            if (url.contains("/activefires/")) {
+                return reported;
+            }
+            if (url.contains("hotspots_last24hrs")) {
+                if (hotspots == null) {
+                    throw new IOException("Server answered HTTP 503");
+                }
+                return hotspots;
             }
             if (q.containsKey("bbox")) {
                 return near.containsKey(url.contains("/taf?") ? "taf" : "metar")
@@ -522,5 +535,95 @@ public class SyncTest {
 
     private static String iso(long sec) {
         return LocalDateTime.ofEpochSecond(sec, 0, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
+    }
+
+    @Test
+    public void hotspotsNearALocationAreCountedAndSurviveAnOutage() throws Exception {
+        FakeFeeds f = new FakeFeeds();
+        f.step.put("CYWG", 3600L);
+        Store store = newStore();
+        store.add(at("CYWG", 49.91, -97.24));
+        Sync sync = new Sync(store, f, f, 0);
+        assertEquals("not looked up yet", -1, store.get("CYWG").hotspots);
+        // one 30 NM north, one 60 NM east, one in the corner of the box beyond 100 NM
+        f.hotspots = "FID,lat,lon,rep_date,frp\n"
+                + "hotspots_last24hrs.1,50.41,-97.24,2026-11-28T17:00:00,12.5\n"
+                + "hotspots_last24hrs.2,49.91,-95.69,2026-11-28T17:00:00,3.1\n"
+                + "hotspots_last24hrs.3,51.5,-99.7,2026-11-28T17:00:00,3.1\n";
+        sync.refreshAll();
+        Station s = store.get("CYWG");
+        assertEquals(2, s.hotspots);
+        assertEquals("30 NM N", s.hotspotNear);
+        assertEquals(f.now, s.hotspotsAt);
+        boolean asked = false;
+        for (String u : f.urls) {
+            asked |= u.contains("hotspots_last24hrs") && u.contains("lat%20BETWEEN%2048.243%20AND%2051.577");
+        }
+        assertTrue("asks for the box around the aerodrome only", asked);
+
+        long before = s.hotspotsAt;
+        f.now += 3600;
+        f.hotspots = null;
+        assertTrue("an outage of the fire service is not a failed update", sync.refreshAll());
+        s = store.get("CYWG");
+        assertEquals(2, s.hotspots);
+        assertEquals(before, s.hotspotsAt);
+
+        f.now += 3600;
+        f.hotspots = "<html>Service unavailable</html>";
+        sync.refreshAll();
+        assertEquals("an error page is not a table", 2, store.get("CYWG").hotspots);
+
+        f.now += 3600;
+        f.hotspots = "FID,lat,lon,rep_date,frp\n";
+        sync.refreshAll();
+        s = store.get("CYWG");
+        assertEquals(0, s.hotspots);
+        assertEquals("", s.hotspotNear);
+    }
+
+    @Test
+    public void reportedFiresAreKeptNearestFirst() throws Exception {
+        FakeFeeds f = new FakeFeeds();
+        f.step.put("CYWG", 3600L);
+        Store store = newStore();
+        store.add(at("CYWG", 49.91, -97.24));
+        Sync sync = new Sync(store, f, f, 0);
+        assertEquals(-1, store.get("CYWG").fireCount);
+        StringBuilder sb = new StringBuilder("{\"features\":[");
+        // 12 fires going north, 5 NM apart, listed farthest first; one of them is out
+        for (int i = 12; i >= 1; i--) {
+            sb.append("{\"attributes\":{\"Agency\":\"MB\",\"Latitude\":").append(49.91 + i * 5 / 60.0)
+                    .append(",\"Longitude\":-97.24,\"Hectares__Ha_\":").append(i * 10)
+                    .append(",\"Stage_of_Control\":\"").append(i == 2 ? "EX" : i == 1 ? "OC" : "BH").append("\"}},");
+        }
+        sb.append("{\"attributes\":{\"Agency\":\"ON\",\"Latitude\":54.0,\"Longitude\":-97.24,\"Hectares__Ha_\":null,"
+                + "\"Stage_of_Control\":\"OC\"}}]}");
+        f.reported = sb.toString();
+        sync.refreshAll();
+        Station s = store.get("CYWG");
+        assertEquals("the one that is out and the one beyond 100 NM do not count", 11, s.fireCount);
+        assertEquals(FireMap.MAX_FIRES, s.fires.size());
+        assertEquals(5, s.fires.get(0).nm);
+        assertEquals("N", s.fires.get(0).direction);
+        assertEquals("OUT OF CONTROL", s.fires.get(0).stageName());
+        assertEquals(10.0, s.fires.get(0).hectares, 0.001);
+        assertEquals(15, s.fires.get(1).nm);
+        assertEquals("BEING HELD", s.fires.get(1).stageName());
+
+        // survives being saved and read again
+        Station again = Station.fromJson(Json.obj(Json.parse(Json.write(s.toJson()))));
+        assertEquals(11, again.fireCount);
+        assertEquals(FireMap.MAX_FIRES, again.fires.size());
+        assertEquals("MB", again.fires.get(0).agency);
+
+        f.reported = "{\"error\":{\"code\":400,\"message\":\"Invalid query\"}}";
+        sync.refreshAll();
+        assertEquals("an error answer changes nothing", 11, store.get("CYWG").fireCount);
+        boolean asked = false;
+        for (String u : f.urls) {
+            asked |= u.contains("/activefires/") && u.contains("geometry=-99.828,48.243,-94.652,51.577");
+        }
+        assertTrue(asked);
     }
 }

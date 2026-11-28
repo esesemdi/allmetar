@@ -9,7 +9,11 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.View;
 
-/** A picture across the full width. Before it has arrived, the room it will take with a short note. */
+/**
+ * A picture across the full width. Before it has arrived, the room it will take with a short note.
+ * A map can have more pictures laid over the first (same size, clear where they have nothing to
+ * show), colour scales in its corner, and range rings around its centre.
+ */
 final class PictureView extends View {
     /** Turns black-on-white line art into white on black. */
     static final ColorMatrixColorFilter INVERT = new ColorMatrixColorFilter(new float[]{
@@ -25,6 +29,18 @@ final class PictureView extends View {
     private Bitmap bitmap;
     private float aspect = 1.25f;
     private String message = "";
+    private Bitmap[] overlays = new Bitmap[0];
+    private Bitmap[] scales = new Bitmap[0];
+    /** Name of the place at the centre of a map; null when the picture is not a map. */
+    private String centre;
+    /** Radius of each ring as a part of the picture's height, and what to write on it. */
+    private float[] rings = new float[0];
+    private String[] ringNames = new String[0];
+    /** Pixels the map was made at: scales are drawn at their own size relative to this. */
+    private int mapSize = 900;
+    private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paper = new Paint();
 
     PictureView(Context c) {
         super(c);
@@ -56,6 +72,41 @@ final class PictureView extends View {
         invalidate();
     }
 
+    /** Pictures drawn over the first one, in this order. Missing ones (null) are skipped. */
+    void setOverlays(Bitmap... layers) {
+        if (!java.util.Arrays.equals(overlays, layers)) {
+            overlays = layers;
+            invalidate();
+        }
+    }
+
+    /** Colour scales, stacked in the top left corner. */
+    void setScales(Bitmap... pictures) {
+        if (!java.util.Arrays.equals(scales, pictures)) {
+            scales = pictures;
+            invalidate();
+        }
+    }
+
+    /** Makes the picture a map: a mark and a name at its centre and rings around it. */
+    void setMap(String centreName, int sizePx, float[] ringRadii, String[] names) {
+        centre = centreName;
+        mapSize = sizePx;
+        rings = ringRadii;
+        ringNames = names;
+        invalidate();
+    }
+
+    /** The whole picture as it is drawn, for the full-screen viewer; null while there is none. */
+    Bitmap snapshot() {
+        if (bitmap == null || bitmap.isRecycled()) {
+            return null;
+        }
+        Bitmap out = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.ARGB_8888);
+        paint(new Canvas(out), out.getWidth(), out.getHeight());
+        return out;
+    }
+
     void setBitmap(Bitmap b) {
         if (b == bitmap) {
             return;
@@ -84,16 +135,77 @@ final class PictureView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        box.set(0, 0, getWidth(), getHeight());
         if (bitmap != null && !bitmap.isRecycled()) {
-            canvas.drawBitmap(bitmap, null, box, picture);
+            paint(canvas, getWidth(), getHeight());
             return;
         }
+        box.set(0, 0, getWidth(), getHeight());
         float half = frame.getStrokeWidth() / 2f;
         box.inset(half, half);
         canvas.drawRect(box, frame);
         if (!message.isEmpty()) {
             canvas.drawText(message, getWidth() / 2f, getHeight() / 2f - (text.ascent() + text.descent()) / 2f, text);
+        }
+    }
+
+    private void paint(Canvas canvas, int w, int h) {
+        box.set(0, 0, w, h);
+        canvas.drawBitmap(bitmap, null, box, picture);
+        for (Bitmap layer : overlays) {
+            if (layer != null && !layer.isRecycled()) {
+                canvas.drawBitmap(layer, null, box, picture);
+            }
+        }
+        float unit = h / (float) mapSize; // one pixel of the map as it was made
+        if (centre != null) {
+            ink.setColor(0xFF000000);
+            ink.setStyle(Paint.Style.STROKE);
+            ink.setStrokeWidth(Math.max(1f, 1.6f * unit));
+            halo.setColor(0xCCFFFFFF);
+            halo.setStyle(Paint.Style.STROKE);
+            halo.setStrokeWidth(Math.max(2f, 4.5f * unit));
+            float cx = w / 2f;
+            float cy = h / 2f;
+            float size = 15f * unit;
+            ink.setTextSize(size);
+            halo.setTextSize(size);
+            ink.setTypeface(Typeface.DEFAULT_BOLD);
+            halo.setTypeface(Typeface.DEFAULT_BOLD);
+            ink.setTextAlign(Paint.Align.CENTER);
+            halo.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < rings.length; i++) {
+                float r = rings[i] * h;
+                canvas.drawCircle(cx, cy, r, halo);
+                canvas.drawCircle(cx, cy, r, ink);
+            }
+            float arm = 7f * unit;
+            canvas.drawLine(cx - arm, cy, cx + arm, cy, halo);
+            canvas.drawLine(cx, cy - arm, cx, cy + arm, halo);
+            canvas.drawLine(cx - arm, cy, cx + arm, cy, ink);
+            canvas.drawLine(cx, cy - arm, cx, cy + arm, ink);
+            // writing: a white edge first, then the letters
+            ink.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < rings.length && i < ringNames.length; i++) {
+                float y = cy - rings[i] * h - 5f * unit;
+                canvas.drawText(ringNames[i], cx, y, halo);
+                canvas.drawText(ringNames[i], cx, y, ink);
+            }
+            canvas.drawText(centre, cx, cy + arm + size + 2f * unit, halo);
+            canvas.drawText(centre, cx, cy + arm + size + 2f * unit, ink);
+        }
+        float top = 8f * unit;
+        float left = 8f * unit;
+        paper.setColor(0xFFFFFFFF);
+        for (Bitmap scale : scales) {
+            if (scale == null || scale.isRecycled()) {
+                continue;
+            }
+            float sw = scale.getWidth() * unit;
+            float sh = scale.getHeight() * unit;
+            box.set(left, top, left + sw, top + sh);
+            canvas.drawRect(box, paper);
+            canvas.drawBitmap(scale, null, box, picture);
+            top += sh + 4f * unit;
         }
     }
 }

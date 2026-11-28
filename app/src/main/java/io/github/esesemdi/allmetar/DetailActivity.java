@@ -57,6 +57,7 @@ import io.github.esesemdi.allmetar.core.Category;
 import io.github.esesemdi.allmetar.core.Conditions;
 import io.github.esesemdi.allmetar.core.Decode;
 import io.github.esesemdi.allmetar.core.E6B;
+import io.github.esesemdi.allmetar.core.FireMap;
 import io.github.esesemdi.allmetar.core.Freq;
 import io.github.esesemdi.allmetar.core.History;
 import io.github.esesemdi.allmetar.core.Imagery;
@@ -102,7 +103,6 @@ public final class DetailActivity extends Activity {
     private TextView nameView;
     private View dot;
     private TextView watchButton;
-    private TextView status;
     private final TextView[] tabLabels = new TextView[TABS.length];
     private final View[] tabMarks = new View[TABS.length];
     private Pager pager;
@@ -123,6 +123,8 @@ public final class DetailActivity extends Activity {
     private String gfaKind;
     private String gfaFrame;
     private String windsFrame;
+    private String fireKind;
+    private String fireFrame;
     /** True once the history on the weather page has been opened. */
     private boolean historyOpen;
     /** Chart pictures by file, kept across redraws so that a refresh does not blank them. */
@@ -208,11 +210,6 @@ public final class DetailActivity extends Activity {
         root.addView(tabs, Ui.fill());
         root.addView(Ui.divider(this));
 
-        status = Ui.text(this, "", 11, Ui.DIM, false);
-        status.setLetterSpacing(0.1f);
-        status.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), 0);
-        status.setVisibility(View.GONE);
-        root.addView(status, Ui.fill());
 
         pictures = Pictures.get(this);
         pager = new Pager(this);
@@ -350,7 +347,10 @@ public final class DetailActivity extends Activity {
         shownImporting = importing;
         shownVariation = variation;
 
-        nameView.setText(s.name);
+        // What is going on is said in the line under the identifier: a line of its own would push
+        // the page down and up again with every refresh.
+        String progress = Charts.progress();
+        nameView.setText(progress != null ? progress : busy ? "UPDATING\u2026" : s.name);
         Metar newest = s.latestMetar();
         Ui.paintDot(dot, newest == null ? Category.UNKNOWN : Category.ofMetar(newest.raw), !s.near.isEmpty());
         watchButton.setTextColor(s.watch.on ? ReportStyle.YELLOW : Ui.FG);
@@ -358,9 +358,6 @@ public final class DetailActivity extends Activity {
             tabLabels[i].setTextColor(i == tab ? Ui.FG : Ui.DIM);
             tabMarks[i].setBackgroundColor(i == tab ? Ui.FG : Ui.BG);
         }
-        String progress = Charts.progress();
-        status.setVisibility(busy || progress != null ? View.VISIBLE : View.GONE);
-        status.setText(busy ? "UPDATING…" : progress != null ? progress : "");
 
         if (tab == GFA) {
             // looking at the pictures is what starts their download
@@ -778,7 +775,8 @@ public final class DetailActivity extends Activity {
         if (!altitudes && !wind) {
             return;
         }
-        double variation = shownVariation;
+        // whole degrees, as it is shown and as it would be applied by hand
+        double variation = Double.isNaN(shownVariation) ? Double.NaN : Math.rint(shownVariation);
         add(Ui.heading(this, "Now"));
         StringBuilder from = new StringBuilder("METAR ");
         if (!s.near.isEmpty()) {
@@ -859,12 +857,16 @@ public final class DetailActivity extends Activity {
         }
         Sun sun = Sun.of(at[0], at[1], now);
         add(Ui.heading(this, "Daylight"));
-        DateTimeFormatter local = DateTimeFormatter.ofPattern("HH:mm zzz", Locale.US).withZone(ZoneId.systemDefault());
+        // also in the phone's own time, unless that is UTC as well
+        ZoneId zone = ZoneId.systemDefault();
+        DateTimeFormatter local = DateTimeFormatter.ofPattern("HH:mm zzz", Locale.US).withZone(zone);
         String[] names = {"TWILIGHT", "SUNRISE", "SUNSET", "TWILIGHT"};
         long[] times = {sun.dawn, sun.sunrise, sun.sunset, sun.dusk};
         for (int i = 0; i < names.length; i++) {
             if (times[i] != 0) {
-                line(names[i], Ui.hhmm(times[i]), local.format(Instant.ofEpochSecond(times[i])), false, null);
+                Instant when = Instant.ofEpochSecond(times[i]);
+                boolean utc = zone.getRules().getOffset(when).getTotalSeconds() == 0;
+                line(names[i], Ui.hhmm(times[i]), utc ? "" : local.format(when), false, null);
             }
         }
         if (sun.sunrise == 0) {
@@ -1334,7 +1336,104 @@ public final class DetailActivity extends Activity {
         }
         pictureSection(s, ix, Imagery.RADAR, "Radar", now);
         pictureSection(s, ix, Imagery.GFA, "GFA", now);
+        fireSection(s, now);
         upperWinds(s, now, busy);
+    }
+
+    // ------------------------------------------------------------ wildfires and their smoke
+
+    /**
+     * A map of 300 NM around the aerodrome: the hotspots satellites saw in the last 24 hours, the
+     * outlines of fires still burning and the smoke forecast for the chosen hour, with what is
+     * known about fires within 100 NM written above it.
+     */
+    private void fireSection(final Station s, long now) {
+        final double[] at = s.position();
+        if (at == null) {
+            return;
+        }
+        add(Ui.heading(this, "Fire and smoke"));
+        if (s.hotspots >= 0) {
+            small(s.hotspots == 0 ? "NO HOTSPOTS WITHIN " + FireMap.NEAR_NM + " NM IN THE LAST 24 H"
+                    : s.hotspots + (s.hotspots == 1 ? " HOTSPOT" : " HOTSPOTS") + " WITHIN " + FireMap.NEAR_NM
+                    + " NM IN THE LAST 24 H  \u00b7  NEAREST " + s.hotspotNear);
+        }
+        if (s.fireCount > 0) {
+            TextView reported = small(s.fireCount + (s.fireCount == 1 ? " REPORTED FIRE" : " REPORTED FIRES") + " NOT OUT"
+                    + (s.fireCount > s.fires.size() ? "  \u00b7  THE NEAREST " + s.fires.size() : ""));
+            reported.setPadding(0, Ui.dp(this, 8), 0, 0);
+            for (FireMap.Fire f : s.fires) {
+                String size = f.hectares < 0 ? "" : f.hectares < 10 ? Tools.n(f.hectares, 1) + " HA" : Tools.n(f.hectares, 0) + " HA";
+                line(f.nm + " NM " + f.direction, size, f.stageName(), false, null);
+            }
+        }
+        final String kind = fireKind != null ? fireKind : FireMap.SURFACE;
+        final String frame = fireFrame != null ? fireFrame : FireMap.frames().get(0);
+        choices(FireMap.kinds(), kind, picked -> {
+            fireKind = picked;
+            relay(GFA);
+        });
+        choices(FireMap.frames(), frame, picked -> {
+            fireFrame = picked;
+            relay(GFA);
+        });
+        final long hour = FireMap.frameTime(frame, now);
+        final Imagery.Pic base = FireMap.base(at[0], at[1]);
+        final Imagery.Pic fires = FireMap.fires(at[0], at[1], now);
+        final Imagery.Pic smoke = FireMap.smoke(at[0], at[1], kind, hour);
+        final Imagery.Pic scale = FireMap.legend(kind);
+        final Imagery.Pic stars = FireMap.firesLegend();
+        final PictureView view = new PictureView(this);
+        view.setAspect(1f);
+        view.setContentDescription("Fire and smoke");
+        float span = 2f * FireMap.HALF_HEIGHT_NM;
+        view.setMap(s.id, FireMap.SIZE, new float[]{100 / span, 200 / span}, new String[]{"100 NM", "200 NM"});
+        LinearLayout.LayoutParams lp = Ui.fill();
+        lp.topMargin = Ui.dp(this, 6);
+        content.addView(view, lp);
+        final String what = FireMap.ALOFT.equals(kind) ? "SMOKE IN THE WHOLE COLUMN" : "VISIBILITY IN SMOKE AT THE SURFACE";
+        final TextView under = small("");
+        under.setPadding(0, Ui.dp(this, 8), 0, 0);
+        final String caption = id + " \u00b7 FIRE AND SMOKE \u00b7 " + kind + " \u00b7 " + Ui.dayHm(hour);
+        view.setOnClickListener(v -> {
+            Bitmap whole = view.snapshot();
+            if (whole == null) {
+                return;
+            }
+            // the viewer shows files: write the map as it is drawn
+            java.io.File out = new java.io.File(getCacheDir(), "fire-map-view.png");
+            try (java.io.FileOutputStream stream = new java.io.FileOutputStream(out)) {
+                whole.compress(Bitmap.CompressFormat.PNG, 100, stream);
+            } catch (java.io.IOException e) {
+                return;
+            }
+            ImageActivity.show(this, out, caption, false);
+        });
+        Runnable fill = () -> {
+            boolean look = tab == GFA;
+            Bitmap map = look ? pictures.bitmap(base) : pictures.cached(base);
+            Bitmap spots = look ? pictures.bitmap(fires) : pictures.cached(fires);
+            Bitmap plume = look ? pictures.bitmap(smoke) : pictures.cached(smoke);
+            view.setBitmap(map);
+            view.setOverlays(spots, plume);
+            view.setScales(look ? pictures.bitmap(scale) : pictures.cached(scale),
+                    look ? pictures.bitmap(stars) : pictures.cached(stars));
+            view.setMessage(map != null ? "" : pictures.error(base.key) != null ? "NOT LOADED" : "LOADING\u2026");
+            // A map without one of its layers must say so: no smoke drawn is not the same as no smoke.
+            StringBuilder missing = new StringBuilder();
+            if (plume == null) {
+                missing.append(pictures.error(smoke.key) != null ? "! SMOKE FORECAST NOT LOADED" : "LOADING THE SMOKE FORECAST\u2026");
+            }
+            if (spots == null) {
+                missing.append(missing.length() > 0 ? "  \u00b7  " : "")
+                        .append(pictures.error(fires.key) != null ? "! FIRES NOT LOADED" : "LOADING THE FIRES\u2026");
+            }
+            boolean problem = missing.indexOf("!") >= 0;
+            under.setText(missing.length() > 0 ? missing : what + "  \u00b7  " + Ui.dayHm(hour));
+            under.setTextColor(problem ? Ui.FG : Ui.DIM);
+        };
+        fill.run();
+        radarAndCharts.add(fill);
     }
 
     private static final DateTimeFormatter DAY_HOUR = DateTimeFormatter.ofPattern("dd HH'Z'", Locale.US)

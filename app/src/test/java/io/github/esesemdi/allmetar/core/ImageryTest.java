@@ -257,4 +257,62 @@ public class ImageryTest {
         assertEquals("SNOW", Imagery.radarKind(Conditions.NO_TEMP, 3));
         assertEquals("RAIN", Imagery.radarKind(Conditions.NO_TEMP, 6));
     }
+
+    // ------------------------------------------------------------ fire and smoke map
+
+    @Test
+    public void fireMapIsASquareOnTheGroundAroundTheAerodrome() {
+        double[] b = FireMap.box(49.91, -97.24);
+        assertEquals(44.91, b[0], 0.001);
+        assertEquals(54.91, b[2], 0.001);
+        // 300 NM east and west: more degrees of longitude than of latitude at this latitude
+        assertEquals(300.0, E6B.distance(49.91, -97.24, 49.91, b[3]), 3.0);
+        assertEquals(-97.24, (b[1] + b[3]) / 2, 0.001);
+        double[] north = FireMap.box(82.5, -62.3);
+        assertTrue("stays on the globe", north[2] <= 90 && north[3] - north[1] < 180);
+    }
+
+    @Test
+    public void fireMapLayersShareOneBoxInEachServersOwnOrder() {
+        long now = 1795892400L + 1234; // some seconds past a whole hour
+        Imagery.Pic base = FireMap.base(49.91, -97.24);
+        Imagery.Pic fires = FireMap.fires(49.91, -97.24, now);
+        Imagery.Pic smoke = FireMap.smoke(49.91, -97.24, FireMap.SURFACE, FireMap.frameTime("+6H", now));
+        Imagery.Pic aloft = FireMap.smoke(49.91, -97.24, FireMap.ALOFT, FireMap.frameTime("NOW", now));
+        // west,south,east,north for the fire service
+        assertTrue(base.url, base.url.contains("&bbox=-105.004,44.910,-89.476,54.910&width=900&height=900"));
+        assertTrue(fires.url, fires.url.contains("&bbox=-105.004,44.910,-89.476,54.910"));
+        // south,west,north,east for the weather service
+        assertTrue(smoke.url, smoke.url.contains("&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900"));
+        assertTrue(base.url.contains("basemap_land") && !base.url.contains("transparent"));
+        assertTrue(fires.url.contains("transparent=true") && fires.url.contains("hotspots_last24hrs"));
+        assertTrue("only fires seen burning lately keep their outline", fires.url.contains("cql_filter=lastdate%20AFTER%20"));
+        assertTrue(fires.url.endsWith("T00:00:00Z;INCLUDE"));
+        assertTrue(smoke.url.contains("RAQDPS.Sfc_PM2.5-WildfireSmokePlume") && smoke.url.contains("styles=Visibility_"));
+        assertTrue(aloft.url.contains("RAQDPS.EAtm_PM2.5-WildfireSmokePlume") && !aloft.url.contains("styles="));
+        assertEquals("a whole hour", 0, FireMap.frameTime("NOW", now) % 3600);
+        assertEquals(6 * 3600, FireMap.frameTime("+6H", now) - FireMap.frameTime("NOW", now));
+        assertEquals(48 * 3600, FireMap.frameTime("+48H", now) - FireMap.frameTime("NOW", now));
+        assertEquals(0, base.maxAge);
+        assertTrue(fires.maxAge > 0 && smoke.maxAge > 0);
+        assertTrue("every hour and kind has its own file", !smoke.key.equals(aloft.key)
+                && !smoke.key.equals(FireMap.smoke(49.91, -97.24, FireMap.SURFACE, FireMap.frameTime("NOW", now)).key));
+        assertTrue(base.key.matches("[A-Za-z0-9_.]+") && smoke.key.matches("[A-Za-z0-9_.]+"));
+        assertTrue(FireMap.legend(FireMap.SURFACE).url.contains("GetLegendGraphic"));
+    }
+
+    @Test
+    public void hotspotTableIsReadByItsColumnNames() {
+        FireMap.Hotspots h = FireMap.parseHotspots("FID,frp,lon,lat\nx.1,3.5,-97.24,49.41\nx.2,,bad,row\n\n", 49.91, -97.24);
+        assertEquals(1, h.count);
+        assertEquals("30 NM S", h.nearest());
+        assertEquals("", FireMap.parseHotspots("FID,lat,lon,rep_date,frp\n", 49.91, -97.24).nearest());
+        try {
+            FireMap.parseHotspots("<?xml version=\"1.0\"?><ows:ExceptionReport/>", 49.91, -97.24);
+            throw new AssertionError("an error report is not a table");
+        } catch (IllegalArgumentException expected) {
+            // good
+        }
+        assertTrue(FireMap.hotspotsUrl(49.91, -97.24).contains("outputFormat=csv"));
+    }
 }
