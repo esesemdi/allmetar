@@ -19,56 +19,22 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- round 5c: the exact requests the app will make
-          GM="https://geo.weather.gc.ca/geomet"
-          CW="https://cwfis.cfs.nrcan.gc.ca"
-          NOWH=$(date -u +%Y-%m-%dT%H:00:00Z)
-          T48=$(date -u -d "+48 hours" +%Y-%m-%dT%H:00:00Z)
-          T71=$(date -u -d "+71 hours" +%Y-%m-%dT%H:00:00Z)
-          B="44.9,-105,54.9,-89.5"
-          S="RAQDPS.Sfc_PM2.5-WildfireSmokePlume"
-          E="RAQDPS.EAtm_PM2.5-WildfireSmokePlume"
-          g geomet-vis-now.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=$S&styles=Visibility_SmokePlume_0.5to270SM_Dis&crs=EPSG:4326&bbox=$B&width=900&height=900&format=image/png&transparent=true&time=$NOWH"
-          g geomet-vis-48.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=$S&styles=Visibility_SmokePlume_0.5to270SM_Dis&crs=EPSG:4326&bbox=$B&width=900&height=900&format=image/png&transparent=true&time=$T48"
-          g geomet-vis-71.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=$S&styles=Visibility_SmokePlume_0.5to270SM_Dis&crs=EPSG:4326&bbox=$B&width=900&height=900&format=image/png&transparent=true&time=$T71"
-          g geomet-col-48.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=$E&crs=EPSG:4326&bbox=$B&width=900&height=900&format=image/png&transparent=true&time=$T48"
-          g geomet-vis-se.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=$S&styles=Visibility_SmokePlume_0.5to270SM_Dis&crs=EPSG:4326&bbox=27,-98,37,-86&width=1080&height=900&format=image/png&transparent=true"
-          g geomet-pm-se.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=$S&crs=EPSG:4326&bbox=27,-98,37,-86&width=1080&height=900&format=image/png&transparent=true"
-          g geomet-col-se.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=$E&crs=EPSG:4326&bbox=27,-98,37,-86&width=1080&height=900&format=image/png&transparent=true"
-          g geomet-visdis-legend.png "$GM?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&layer=$S&style=Visibility_SmokePlume_0.5to270SM_Dis&sld_version=1.1.0"
-          g geomet-col-legend.png "$GM?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&layer=$E&sld_version=1.1.0"
-          g geomet-hot-wpg.png "$GM?service=WMS&version=1.3.0&request=GetMap&layers=WildfireHotspots&crs=EPSG:4326&bbox=27,-98,37,-86&width=1080&height=900&format=image/png&transparent=true"
-          g geomet-caps-one.xml "$GM?service=WMS&version=1.3.0&request=GetCapabilities&layer=$S"
-          grep -o -E '<Dimension[^>]*>[^<]*</Dimension>' geomet-caps-one.xml | tee geomet-dims.txt; wc -c geomet-caps-one.xml | tee -a geomet-dims.txt; rm -f geomet-caps-one.xml
-          FI="$GM?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=$S&query_layers=$S&crs=EPSG:4326&bbox=29,-93,31,-90&width=200&height=200&i=100&j=100&info_format=application/json"
-          g geomet-fi-range.json "$FI&time=$NOWH/$T48/PT6H"
-          g geomet-fi-list.json "$FI&time=$NOWH,$T48"
-          g geomet-fi-vis.json "$FI&styles=Visibility_SmokePlume_0.5to270SM_Dis&time=$NOWH"
-          g geomet-fi-count.json "$FI&feature_count=20&time=$NOWH/$T48/PT6H"
-          for f in geomet-fi-range.json geomet-fi-list.json geomet-fi-vis.json geomet-fi-count.json; do echo "== $f"; tr -s ' \n' ' ' < "$f" | head -c 1500; echo; done | tee geomet-fi.txt
-          W="$CW/geoserver/public/wms?service=WMS&version=1.1.1&request=GetMap&srs=EPSG:4326&format=image/png"
-          BASE="public:basemap_land,public:basemap_na_lakes,public:basemap_inside_bndry"
-          g cwfis-base-se.png "$W&bbox=-98,27,-86,37&width=1080&height=900&layers=$BASE"
-          g cwfis-base-ak.png "$W&bbox=-164.6,56.2,-135.4,66.2&width=1080&height=900&layers=$BASE"
-          g cwfis-base-yk.png "$W&bbox=-125.3,57.5,-103.5,67.5&width=900&height=900&layers=$BASE"
-          g cwfis-fires-se.png "$W&bbox=-98,27,-86,37&width=1080&height=900&transparent=true&layers=public:m3_polygons_current,public:hotspots_last24hrs&cql_filter=lastdate%20AFTER%202026-11-25T00:00:00Z;INCLUDE"
-          g cwfis-fires-june.png "$W&bbox=-105,44.9,-89.5,54.9&width=900&height=900&transparent=true&layers=public:m3_polygons_current,public:hotspots_last24hrs&cql_filter=lastdate%20AFTER%202026-08-15T00:00:00Z;INCLUDE"
-          g cwfis-fires-none.png "$W&bbox=-105,44.9,-89.5,54.9&width=900&height=900&transparent=true&layers=public:m3_polygons_current,public:hotspots_last24hrs&cql_filter=lastdate%20AFTER%202026-11-25T00:00:00Z;INCLUDE"
-          g cwfis-hot-legend.png "$CW/geoserver/public/wms?service=WMS&version=1.1.1&request=GetLegendGraphic&format=image/png&layer=public:hotspots_last24hrs"
-          HOT="$CW/geoserver/public/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=public:hotspots_last24hrs&outputFormat=csv&propertyName=lat,lon,rep_date,frp"
-          g hot-cywg.csv "$HOT&count=3000&cql_filter=lat%20BETWEEN%2048.2%20AND%2051.6%20AND%20lon%20BETWEEN%20-99.9%20AND%20-94.6"
-          g hot-kgfk.csv "$HOT&count=3000&cql_filter=lat%20BETWEEN%2046.2%20AND%2049.6%20AND%20lon%20BETWEEN%20-99.7%20AND%20-94.7"
-          g hot-se.csv "$HOT&count=3000&cql_filter=lat%20BETWEEN%2028.6%20AND%2032%20AND%20lon%20BETWEEN%20-93.5%20AND%20-89.5"
-          g hot-count3.csv "$HOT&count=3&cql_filter=lat%20BETWEEN%2020%20AND%2060%20AND%20lon%20BETWEEN%20-130%20AND%20-60"
-          for f in hot-cywg.csv hot-kgfk.csv hot-se.csv hot-count3.csv; do echo "== $f $(wc -l < $f)"; head -4 "$f"; done | tee hot.txt
-          EC="https://services.arcgis.com/wjcPoefzjpzCgffS/arcgis/rest/services"
-          g esri-active-layer.json "$EC/activefires/FeatureServer/0?f=json"
-          python3 -c "import json; d=json.load(open('esri-active-layer.json')); print(d.get('name'), d.get('maxRecordCount'), d.get('description','')[:300]); print([(f['name'], f['type'][13:]) for f in d.get('fields',[])])" | tee esri-active.txt || true
-          g esri-active-sample.json "$EC/activefires/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=json&resultRecordCount=3"
-          g esri-active-count.json "$EC/activefires/FeatureServer/0/query?where=1%3D1&returnCountOnly=true&f=json"
-          (head -c 1500 esri-active-sample.json; echo; cat esri-active-count.json) | tee -a esri-active.txt
-          g cwfis-reported-dir.html "$CW/downloads/reportedfires/"
-          grep -o -E 'href="[^"]*"' cwfis-reported-dir.html | head -40 | tr '\n' ' ' | tee cwfis-reported.txt
+          # --- round 5d: what the reported-fire list holds
+          EC="https://services.arcgis.com/wjcPoefzjpzCgffS/arcgis/rest/services/activefires/FeatureServer/0/query"
+          g esri-stats.json "$EC?where=1%3D1&groupByFieldsForStatistics=Agency,Stage_of_Control&outStatistics=%5B%7B%22statisticType%22%3A%22count%22%2C%22onStatisticField%22%3A%22ObjectId%22%2C%22outStatisticFieldName%22%3A%22n%22%7D%5D&f=json"
+          g esri-conus.json "$EC?where=Agency%3D%27conus%27&outFields=*&returnGeometry=false&f=json&resultRecordCount=4"
+          g esri-box.json "$EC?where=1%3D1&geometry=-130,48,-110,56&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=Agency,Latitude,Longitude,Hectares__Ha_,Stage_of_Control&returnGeometry=false&f=json"
+          g esri-box-ne.json "$EC?where=Stage_of_Control%3C%3E%27EX%27&geometry=-130,48,-110,56&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=Agency,Latitude,Longitude,Hectares__Ha_,Stage_of_Control&returnGeometry=false&f=json"
+          python3 - <<'PY' | tee esri.txt
+          import json
+          d = json.load(open('esri-stats.json'))
+          print('stats', [(f['attributes']) for f in d.get('features', [])], d.get('error'))
+          d = json.load(open('esri-conus.json'))
+          print('conus', [f['attributes'] for f in d.get('features', [])][:4], d.get('error'))
+          for n in ('esri-box.json', 'esri-box-ne.json'):
+              d = json.load(open(n))
+              print(n, len(d.get('features', [])), d.get('error'), [f['attributes'] for f in d.get('features', [])][:5])
+          PY
           ls -la | tee ls.txt
           find . -size +1M -delete
           git init -q
