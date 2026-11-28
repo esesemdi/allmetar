@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
     private static final int TYPE = 2;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private TextView brand;
+    private BrandView brand;
     private TextView addButton;
     private View information;
     private View tools;
@@ -104,14 +104,9 @@ public final class MainActivity extends Activity {
         }
     };
 
-    /** The written part of the word and the underscore after it (kept in place, unseen, while it is off). */
+    /** The written part of the word and the underscore after it. */
     private void drawBrand() {
-        android.text.SpannableString text = new android.text.SpannableString(word.substring(0, letters) + "_");
-        if (!cursor) {
-            text.setSpan(new android.text.style.ForegroundColorSpan(0), text.length() - 1, text.length(),
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        brand.setText(text);
+        brand.show(word.substring(0, letters), cursor);
     }
 
     private void restBrand(String shown) {
@@ -136,11 +131,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout bar = Ui.row(this);
         bar.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        brand = Ui.text(this, "ALLMETAR", 15, Ui.FG, false);
-        brand.setLetterSpacing(0.3f);
-        Ui.oneLine(brand);
-        brand.setGravity(Gravity.CENTER_VERTICAL);
-        brand.setMinHeight(Ui.dp(this, 48));
+        brand = new BrandView(this);
         brand.setContentDescription("Switch section");
         brand.setOnClickListener(v -> show((section + 1) % SECTIONS.length, true));
         bar.addView(brand, Ui.weighted());

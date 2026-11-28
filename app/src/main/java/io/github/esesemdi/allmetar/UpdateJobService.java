@@ -24,6 +24,10 @@ public final class UpdateJobService extends JobService {
                 }
                 Store store = App.store(app);
                 weatherOk = store.ids().isEmpty() || store.lastRefresh() >= started;
+                if (weatherOk) {
+                    // radar pictures and charts for the history of each location (Wi-Fi only)
+                    PictureHistory.archive(app);
+                }
             } catch (RuntimeException ignored) {
                 // problems are recorded per location in the store
             } finally {
