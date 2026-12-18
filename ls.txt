@@ -1,0 +1,8 @@
+total 24
+drwxr-xr-x 2 runner runner 4096 Dec 18 01:42 .
+drwxr-xr-x 3 runner runner 4096 Dec 18 01:42 ..
+-rw-r--r-- 1 runner runner  216 Dec 18 01:42 fire-files.txt
+-rw-r--r-- 1 runner runner  183 Dec 18 01:42 fire-hotspots.csv
+-rw-r--r-- 1 runner runner  139 Dec 18 01:42 fire-http.txt
+-rw-r--r-- 1 runner runner    0 Dec 18 01:42 ls.txt
+-rw-r--r-- 1 runner runner   29 Dec 18 01:42 when.txt

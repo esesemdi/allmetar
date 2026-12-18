@@ -1,0 +1,3 @@
+fire-base.png:  HTML document, ASCII text, with CRLF line terminators
+fire-fires.png: HTML document, ASCII text, with CRLF line terminators
+fire-smoke.png: PNG image data, 900 x 900, 8-bit/color RGBA, non-interlaced

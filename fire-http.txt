@@ -1,0 +1,4 @@
+base 502 text/html 183 0.358739s
+fires 502 text/html 183 0.220809s
+smoke 200 image/png 3774 0.418108s
+hotspots 502 text/html 183 0.226100s
