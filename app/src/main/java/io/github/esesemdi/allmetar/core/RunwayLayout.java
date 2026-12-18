@@ -63,6 +63,31 @@ public final class RunwayLayout {
         this.real = real;
     }
 
+    /** Knots of wind that carry a wind arrow one compass radius in a second. */
+    public static final double KT_PER_RADIUS = 22;
+    /** Seconds from one gust to the next in the drawing, and how long one lasts. */
+    public static final double GUST_EVERY = 5.5;
+    public static final double GUST_LASTS = 1.8;
+
+    /**
+     * How fast the wind arrows move, in compass radii a second: in proportion to the wind speed,
+     * so that twice the wind is twice as fast. When gusts are reported the arrows swell to the
+     * gust speed for a moment every few seconds. Never quite still (2 kt), never a blur (70 kt, 90 in a gust).
+     *
+     * @param seconds how long the drawing has been running
+     */
+    public static double arrowRadiiPerSecond(int windKt, int gustKt, double seconds) {
+        double kt = Math.max(2, Math.min(windKt, 70));
+        if (gustKt > windKt) {
+            double into = seconds % GUST_EVERY;
+            if (into < GUST_LASTS) {
+                double swell = Math.sin(Math.PI * into / GUST_LASTS);
+                kt += (Math.min(gustKt, 90) - kt) * swell * swell;
+            }
+        }
+        return kt / KT_PER_RADIUS;
+    }
+
     /** "13L" gives 130; -1 when the end is not a number (a helipad, a water lane named by letters). */
     public static int number(String end) {
         String e = end == null ? "" : end.trim().toUpperCase(Locale.US);

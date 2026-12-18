@@ -66,9 +66,17 @@ def wrap(text, per_line):
                 col += 1
                 continue
             if line and col + len(word) > per_line:
+                # a group like M01/M07 is broken after its stroke when only its first half fits
+                cut = max((k + 1 for k, ch in enumerate(word[:-1])
+                           if ch == "/" and not word[k + 1].isdigit() and col + k + 1 <= per_line), default=0)
+                if cut:
+                    line.append((word, col, cut))
+                    lines.append(line)
+                    line, col = [], len(word) - cut + 1
+                    continue
                 lines.append(line)
                 line, col = [], 0
-            line.append((word, col))
+            line.append((word, col, len(word)))
             col += len(word) + 1
         lines.append(line)
     return lines
@@ -90,9 +98,9 @@ def word_at(text, pattern, x1, y1, x2, y2, density):
     if lines is None:
         lines = wrap(text, guess)
     for n, line in enumerate(lines):
-        for word, col in line:
+        for word, col, shown_here in line:
             if re.fullmatch(pattern, word):
-                x = x1 + (col + len(word) / 2.0) * advance
+                x = x1 + (col + shown_here / 2.0) * advance
                 y = y1 + pad + (n + 0.5) * (y2 - y1 - 2 * pad) / len(lines)
                 return int(x), int(y)
     return None

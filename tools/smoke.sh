@@ -365,12 +365,12 @@ else
   echo "NO RUNWAY COMPASS" | tee -a "$OUT/problems.txt"
 fi
 # a Canadian aerodrome with an ATIS: its frequency and the way to NAV CANADA's page
-if scroll_to text "Open NC-AeroView"; then
+dump
+if grep -q 'text="OPEN NC-AEROVIEW"' ui.xml; then
   shot cywg-atis-link
 else
   echo "NO ATIS LINK FOR CYWG" | tee -a "$OUT/problems.txt"
 fi
-adb shell input swipe 540 900 540 1900 200; adb shell input swipe 540 900 540 1900 200; sleep 1
 if scroll_to content-desc "Open reports"; then
   shot cywg-reports-closed
   tap content-desc "Open reports"; sleep 2
@@ -537,7 +537,9 @@ tap text WEATHER
 sleep 6
 if scroll_to content-desc "Wind on the runways"; then
   adb shell input swipe 540 1700 540 1000 300; sleep 1
-  shot kmsp-runways
+  shot kmsp-runways-a
+  sleep 0.5
+  shot kmsp-runways-b
 fi
 if scroll_to text ATIS; then
   adb shell input swipe 540 1700 540 900 300; sleep 1

@@ -271,6 +271,29 @@ public class ToolsTest {
     }
 
     @Test
+    public void windArrowsMoveInProportionToTheWind() {
+        double five = RunwayLayout.arrowRadiiPerSecond(5, 0, 1.0);
+        double ten = RunwayLayout.arrowRadiiPerSecond(10, 0, 1.0);
+        double thirty = RunwayLayout.arrowRadiiPerSecond(30, 0, 1.0);
+        assertEquals("twice the wind, twice as fast", 2.0, ten / five, 1e-9);
+        assertEquals(6.0, thirty / five, 1e-9);
+        assertEquals("22 kt carries an arrow one radius a second", 1.0, RunwayLayout.arrowRadiiPerSecond(22, 0, 0), 1e-9);
+        assertEquals("steady without gusts, whenever it is looked at", ten, RunwayLayout.arrowRadiiPerSecond(10, 0, 3.3), 1e-9);
+        assertEquals("a gust figure below the wind is no gust", ten, RunwayLayout.arrowRadiiPerSecond(10, 8, 0.9), 1e-9);
+        // 15 kt gusting 30: the wind speed between gusts, the gust speed at the top of one
+        double calm = RunwayLayout.arrowRadiiPerSecond(15, 30, RunwayLayout.GUST_LASTS + 1);
+        double peak = RunwayLayout.arrowRadiiPerSecond(15, 30, RunwayLayout.GUST_LASTS / 2);
+        assertEquals(15 / RunwayLayout.KT_PER_RADIUS, calm, 1e-9);
+        assertEquals(30 / RunwayLayout.KT_PER_RADIUS, peak, 1e-9);
+        double rising = RunwayLayout.arrowRadiiPerSecond(15, 30, RunwayLayout.GUST_LASTS / 4);
+        assertTrue("it swells, it does not jump", rising > calm && rising < peak);
+        assertEquals("and comes round again", peak,
+                RunwayLayout.arrowRadiiPerSecond(15, 30, RunwayLayout.GUST_EVERY * 3 + RunwayLayout.GUST_LASTS / 2), 1e-9);
+        assertEquals("a breath of wind still moves", 2 / RunwayLayout.KT_PER_RADIUS, RunwayLayout.arrowRadiiPerSecond(1, 0, 0), 1e-9);
+        assertEquals("a storm is not a blur", 70 / RunwayLayout.KT_PER_RADIUS, RunwayLayout.arrowRadiiPerSecond(120, 0, 0), 1e-9);
+    }
+
+    @Test
     public void theDrawingIsCentredOnTheSmallestCircleAroundTheRunwayEnds() {
         // two points: the circle on them as a diameter
         double[] c = RunwayLayout.smallestCircle(new double[]{0, 10}, new double[]{0, 0});

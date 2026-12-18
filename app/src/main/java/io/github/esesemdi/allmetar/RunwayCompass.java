@@ -22,11 +22,6 @@ import java.util.List;
  */
 final class RunwayCompass extends View {
     private static final int LANES = 5;
-    /** Knots of wind that carry an arrow one compass radius in a second. */
-    private static final float KT_PER_RADIUS = 22f;
-    /** Seconds from one gust to the next, and how long one lasts. */
-    private static final float GUST_EVERY = 5.5f;
-    private static final float GUST_LASTS = 1.8f;
 
     private final RunwayLayout layout;
     private final double windFrom;
@@ -62,19 +57,6 @@ final class RunwayCompass extends View {
     protected void onMeasure(int widthSpec, int heightSpec) {
         int w = MeasureSpec.getSize(widthSpec);
         setMeasuredDimension(w, Math.round(Math.min(w, 290 * d)));
-    }
-
-    /** Knots the arrows move at right now: the wind speed, rising to the gust speed every few seconds. */
-    static float speedNow(int windKt, int gustKt, float seconds) {
-        float kt = Math.max(2f, Math.min(windKt, 70));
-        if (gustKt > windKt) {
-            float into = seconds % GUST_EVERY;
-            if (into < GUST_LASTS) {
-                float swell = (float) Math.sin(Math.PI * into / GUST_LASTS);
-                kt += (Math.min(gustKt, 90) - kt) * swell * swell;
-            }
-        }
-        return kt;
     }
 
     @Override
@@ -116,7 +98,7 @@ final class RunwayCompass extends View {
         float dt = lastFrame == 0 ? 0f : Math.min(0.1f, (frame - lastFrame) / 1000f);
         lastFrame = frame;
         clock += dt;
-        travelled += dt * r * speedNow(windKt, gustKt, clock) / KT_PER_RADIUS;
+        travelled += dt * r * (float) RunwayLayout.arrowRadiiPerSecond(windKt, gustKt, clock);
         double a = Math.toRadians(windFrom);
         float vx = (float) -Math.sin(a);            // the way the air moves
         float vy = (float) Math.cos(a);
