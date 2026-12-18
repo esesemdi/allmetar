@@ -19,7 +19,14 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- nothing to look up at the moment
+          # --- round 7: are the fire and smoke map services answering?
+          curl -sS -L -m 90 -A "$UA" -o "fire-base.png" -w "base %{http_code} %{content_type} %{size_download} %{time_total}s\n" 'https://cwfis.cfs.nrcan.gc.ca/geoserver/public/wms?service=WMS&version=1.1.1&request=GetMap&srs=EPSG:4326&format=image/png&bbox=-105.004,44.910,-89.476,54.910&width=900&height=900&layers=public:basemap_land,public:basemap_na_lakes,public:basemap_inside_bndry' | tee -a fire-http.txt || echo "base failed" | tee -a fire-http.txt
+          curl -sS -L -m 90 -A "$UA" -o "fire-fires.png" -w "fires %{http_code} %{content_type} %{size_download} %{time_total}s\n" 'https://cwfis.cfs.nrcan.gc.ca/geoserver/public/wms?service=WMS&version=1.1.1&request=GetMap&srs=EPSG:4326&format=image/png&bbox=-105.004,44.910,-89.476,54.910&width=900&height=900&transparent=true&layers=public:m3_polygons_current,public:hotspots_last24hrs&cql_filter=lastdate%20AFTER%202026-12-15T00:00:00Z;INCLUDE' | tee -a fire-http.txt || echo "fires failed" | tee -a fire-http.txt
+          curl -sS -L -m 90 -A "$UA" -o "fire-smoke.png" -w "smoke %{http_code} %{content_type} %{size_download} %{time_total}s\n" 'https://geo.weather.gc.ca/geomet?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=RAQDPS.Sfc_PM2.5-WildfireSmokePlume&styles=Visibility_SmokePlume_0.5to270SM_Dis&bbox=44.910,-105.004,54.910,-89.476&width=900&height=900&time=2026-12-18T01:00:00Z' | tee -a fire-http.txt || echo "smoke failed" | tee -a fire-http.txt
+          curl -sS -L -m 90 -A "$UA" -o "fire-hotspots.csv" -w "hotspots %{http_code} %{content_type} %{size_download} %{time_total}s\n" 'https://cwfis.cfs.nrcan.gc.ca/geoserver/public/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=public:hotspots_last24hrs&outputFormat=csv&propertyName=lat,lon,rep_date,frp&count=3000&cql_filter=lat%20BETWEEN%2048.243%20AND%2051.577%20AND%20lon%20BETWEEN%20-99.828%20AND%20-94.652' | tee -a fire-http.txt || echo "hotspots failed" | tee -a fire-http.txt
+          file fire-*.png | tee fire-files.txt || true
+          head -c 300 fire-hotspots.csv || true
+          rm -f fire-*.png
           ls -la | tee ls.txt
           find . -size +1M -delete
           git init -q
