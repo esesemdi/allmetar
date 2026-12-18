@@ -171,6 +171,15 @@ back_to_menu() {
   adb shell input swipe 540 900 540 1900 200; adb shell input swipe 540 900 540 1900 200
   sleep 1
 }
+# back_from_picture: leaves a picture shown full screen; when none opened (the picture had not
+# loaded), BACK would leave the location instead, so nothing is pressed
+back_from_picture() {
+  if find_xy text WEATHER > /dev/null; then
+    echo "no full-screen picture opened after shot $N" | tee -a "$OUT/notes.txt"
+  else
+    adb shell input keyevent 4
+  fi
+}
 add_station() {
   tap content-desc "Add location" || return 1
   sleep 3
@@ -303,7 +312,7 @@ if scroll_to text "IMPORT CFS CHARTS"; then
       tap content-desc "AERODROME SKETCH"
       sleep 3
       shot chart-fullscreen
-      adb shell input keyevent 4
+      back_from_picture
       sleep 2
     else
       echo "CHART NOT SHOWN AFTER IMPORT" | tee -a "$OUT/problems.txt"
@@ -323,6 +332,11 @@ tap text AERODROME; sleep 1
 # --- WEATHER: TAF on top, then the current METAR taken apart, then the raw reports folded away
 swipe_left
 sleep 4
+if ! find_xy text '/TAF (AMD |COR )?CYWG[\s\S]*' TextView > /dev/null; then
+  echo "the first swipe to the weather tab did not take" | tee -a "$OUT/notes.txt"
+  swipe_left
+  sleep 4
+fi
 shot swiped-to-weather
 press_in text '/TAF (AMD |COR )?CYWG[\s\S]*' 120 137
 sleep 2
@@ -404,7 +418,7 @@ if scroll_to content-desc "Radar"; then
   shot cywg-radar-rain
   tap content-desc "Radar"; sleep 3
   shot radar-fullscreen
-  adb shell input keyevent 4
+  back_from_picture
   sleep 2
 else
   echo "NO RADAR PICTURE" | tee -a "$OUT/problems.txt"
@@ -441,7 +455,7 @@ if scroll_to content-desc "Open fire and smoke"; then
     shot cywg-fire-surface-48h
     tap content-desc "Fire and smoke"; sleep 3
     shot fire-fullscreen
-    adb shell input keyevent 4
+    back_from_picture
     sleep 2
   else
     echo "NO FIRE AND SMOKE MAP" | tee -a "$OUT/problems.txt"
@@ -461,7 +475,7 @@ if scroll_to content-desc "Open history"; then
   if tap_if content-desc "~GFA " || tap_if content-desc "~RADAR"; then
     sleep 3
     shot history-picture
-    adb shell input keyevent 4
+    back_from_picture
     sleep 2
   else
     echo "NO PICTURE IN THE HISTORY" | tee -a "$OUT/problems.txt"
