@@ -1,0 +1,80 @@
+6379:  JOB #u0a209/1: 6211f92 io.github.esesemdi.allmetar/.UpdateJobService
+6380:    u0a209 tag=*job*/io.github.esesemdi.allmetar/.UpdateJobService
+6381-    Source: uid=u0a209 user=0 pkg=io.github.esesemdi.allmetar
+6382-    JobInfo:
+6383:      Service: io.github.esesemdi.allmetar/.UpdateJobService
+6384-      PERSISTED
+6385-      Priority: 300 [DEFAULT]
+6386-      Requires: charging=false batteryNotLow=false deviceIdle=false
+6387-      Network type: NetworkRequest [ NONE id=0, [ Capabilities: INTERNET&TRUSTED&VALIDATED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 UnderlyingNetworks: Null] ]
+6388-      Minimum latency: +1h3m33s665ms
+6389-      Max execution delay: +1h23m33s665ms
+6390-      Backoff: policy=1 initial=+30s0ms
+6391-      Has early constraint
+6392-      Has late constraint
+6393-    Required constraints: TIMING_DELAY DEADLINE CONNECTIVITY FLEXIBILITY [0xd0200000]
+6394-    Dynamic constraints:
+6395-    Satisfied constraints: CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED WITHIN_QUOTA [0x13600000]
+6396-    Unsatisfied constraints: TIMING_DELAY DEADLINE [0xc0000000]
+6397-    Num Required Flexible constraints: 0
+6398-    Num Dropped Flexible constraints: 0
+6399-    Constraint history:
+6400-      -8s274ms = FLEXIBILITY [0x200000]
+6401-      -8s274ms = CONNECTIVITY FLEXIBILITY [0x10200000]
+6402-      -8s274ms = CONNECTIVITY FLEXIBILITY BACKGROUND_NOT_RESTRICTED [0x10600000]
+6403-      -8s274ms = CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED [0x12600000]
+6404-      -8s274ms = CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED WITHIN_QUOTA [0x13600000]
+6405-    Uid: active
+6406-    Tracking: CONNECTIVITY TIME QUOTA
+6407-    Implicit constraints:
+6408-      readyNotDozing: true
+--
+6419:  JOB #u0a209/3: a51d63 io.github.esesemdi.allmetar/.UpdateJobService
+6420:    u0a209 tag=*job*/io.github.esesemdi.allmetar/.UpdateJobService
+6421-    Source: uid=u0a209 user=0 pkg=io.github.esesemdi.allmetar
+6422-    JobInfo:
+6423:      Service: io.github.esesemdi.allmetar/.UpdateJobService
+6424-      Priority: 300 [DEFAULT]
+6425-      Requires: charging=false batteryNotLow=false deviceIdle=false
+6426-      Extras: mParcelledData.dataSize=32
+6427-      Network type: NetworkRequest [ NONE id=0, [ Capabilities: INTERNET&TRUSTED&VALIDATED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 UnderlyingNetworks: Null] ]
+6428-      Minimum latency: +6m0s0ms
+6429-      Backoff: policy=1 initial=+30s0ms
+6430-      Has early constraint
+6431-    Required constraints: TIMING_DELAY CONNECTIVITY FLEXIBILITY [0x90200000]
+6432-    Dynamic constraints:
+6433-    Satisfied constraints: CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED WITHIN_QUOTA [0x13600000]
+6434-    Unsatisfied constraints: TIMING_DELAY [0x80000000]
+6435-    Num Required Flexible constraints: 0
+6436-    Num Dropped Flexible constraints: 0
+6437-    Constraint history:
+6438-      -8s273ms = FLEXIBILITY [0x200000]
+6439-      -8s273ms = CONNECTIVITY FLEXIBILITY [0x10200000]
+6440-      -8s273ms = CONNECTIVITY FLEXIBILITY BACKGROUND_NOT_RESTRICTED [0x10600000]
+6441-      -8s273ms = CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED [0x12600000]
+6442-      -8s273ms = CONNECTIVITY FLEXIBILITY DEVICE_NOT_DOZING BACKGROUND_NOT_RESTRICTED WITHIN_QUOTA [0x13600000]
+6443-    Uid: active
+6444-    Tracking: CONNECTIVITY TIME QUOTA
+6445-    Implicit constraints:
+6446-      readyNotDozing: true
+6447-      readyNotRestrictedInBg: true
+6448-      readyComponentEnabled: true
+--
+6681:    JobStatus{a51d63 #u0a209/3 io.github.esesemdi.allmetar/.UpdateJobService u=0 s=10209 TIME=+5m51s707ms:none NET satisfied:0x13600000 unsatisfied:0x80000000}: 23148933
+6682-    JobStatus{a8dc162 NotificationBitmapJob:1000/290381858 @NotificationBitmapJob@android/com.android.server.notification.NotificationBitmapJobService u=0 s=1000 TIME=-6m34s626ms:none IDLE satisfied:0x83600000 unsatisfied:0x4}: 22582600
+6683-    JobStatus{f7f9f01 #u0a139/452416931 com.google.android.as/com.google.android.apps.miphone.aiai.echo.scheduler.EchoJobService u=0 s=10139 TIME=-19m19s558ms:+23h40m40s442ms IDLE PERIODIC satisfied:0x83600000 unsatisfied:0x4}: 43237668
+6684-    JobStatus{95224bc #u0a202/8 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.v34.SafetyLabelChangesJobService u=0 s=10202 IDLE satisfied:0x3600000 unsatisfied:0x4}: 21841139
+6685-    JobStatus{37e2086 #1000/203142925 android/com.android.server.pm.DynamicCodeLoggingService u=0 s=1000 TIME=-19m26s767ms:+1h40m33s233ms BATNOTLOW IDLE PERIODIC satisfied:0x83600002 unsatisfied:0x4}: 21630459
+6686-    JobStatus{840dd47 #1000/765123 android/com.android.server.PruneInstantAppsJobService u=0 s=1000 TIME=-19m26s766ms:+23h40m33s234ms IDLE PERIODIC satisfied:0x83600000 unsatisfied:0x4}: 43230460
+6687-    JobStatus{389038f #1000/52418896 android/com.android.server.backup.FullBackupJob u=0 s=1000 NET CHARGING IDLE satisfied:0x13600003 unsatisfied:0x4}: 21829828
+6688-    JobStatus{8b0f735 #u0a142/10 com.google.android.apps.wellbeing/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10142 TIME=+54m57s760ms:none satisfied:0x3600000 unsatisfied:0x80000000}: 27234986
+6689-    JobStatus{90dfea3 androidx.work.systemjobscheduler:u0a135/1000 @androidx.work.systemjobscheduler@com.google.android.apps.messaging/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10135 TIME=+20m32s877ms:none satisfied:0x3600000 unsatisfied:0x80000000}: 28050103
+6690-    JobStatus{ca89438 #u0a139/5 com.google.android.as/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10139 CHARGING IDLE satisfied:0x3600003 unsatisfied:0x4}: 8833111
+6691-    JobStatus{3a8dcf7 #u0a95/-100 com.android.providers.downloads/.DownloadIdleService u=0 s=10095 TIME=-19m10s596ms:+11h40m49s404ms CHARGING IDLE PERIODIC satisfied:0x83600003 unsatisfied:0x4}: 21646630
+6692-    JobStatus{6c18a39 #u0a144/-48 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService u=0 s=10144 TIME=-17m53s495ms:+23h42m6s505ms NET CHARGING IDLE PERIODIC PERSISTED satisfied:0x93600003 unsatisfied:0x4}: 43323731
+6693-    JobStatus{875276a #u0a144/-408 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService u=0 s=10144 TIME=-17m53s440ms:+7h42m6s560ms IDLE PERIODIC PERSISTED satisfied:0x83600000 unsatisfied:0x4}: 30003786
+6694-    JobStatus{bd1bd1f #u0a144/-110 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService u=0 s=10144 TIME=-17m53s430ms:+11h42m6s570ms IDLE PERIODIC PERSISTED satisfied:0x83600000 unsatisfied:0x4}: 30183796
+6695-    JobStatus{72c9d47 #u0a139/12 com.google.android.as/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10139 NET CHARGING IDLE satisfied:0x13600003 unsatisfied:0x4}: 9436131
+6696-    JobStatus{ffb19e6 #u0a139/13 com.google.android.as/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10139 NET CHARGING IDLE satisfied:0x13600003 unsatisfied:0x4}: 9436635
+6697-    JobStatus{d344139 #u0a144/-234 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService u=0 s=10144 TIME=-17m53s404ms:+23h42m6s596ms NET IDLE PERIODIC PERSISTED satisfied:0x93600000 unsatisfied:0x4}: 43323822
+6698-    JobStatus{b1c157f #u0a139/2 com.google.android.as/androidx.work.impl.background.systemjob.SystemJobService u=0 s=10139 TIME=+3h40m43s222ms:none CHARGING BATNOTLOW satisfied:0x3600003 unsatisfied:0x80000000}: 36700448
