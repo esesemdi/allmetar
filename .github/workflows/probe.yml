@@ -19,30 +19,38 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- round 5f: which forecast hours hold real data
-          GM="https://geo.weather.gc.ca/geomet"
-          S="RAQDPS.Sfc_PM2.5-WildfireSmokePlume"
-          E="RAQDPS.EAtm_PM2.5-WildfireSmokePlume"
-          B="44.910,-105.004,54.910,-89.476"
-          : > hours.txt
-          for h in 0 3 6 9 12 15 18 21 24 27 30 33 36 42 48 54 60; do
-            T=$(date -u -d "+$h hours" +%Y-%m-%dT%H:00:00Z)
-            for L in $S $E; do
-              curl -sS -m 40 -A "$UA" "$GM?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=$L&bbox=$B&width=64&height=64&time=$T" -o "h-$h-$L.png" -w "$h $T $L %{http_code} %{content_type} %{size_download}\n" >> hours.txt
-              curl -sS -m 40 -A "$UA" "$GM?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=$L&query_layers=$L&crs=EPSG:4326&bbox=$B&width=64&height=64&i=32&j=32&info_format=application/json&time=$T" | tr -s ' \n' ' ' | grep -o -E '"(value|class|time|dim_reference_time)": *[^,}]*' | tr '\n' ' ' >> hours.txt
-              echo >> hours.txt
-            done
+          # --- round 6a: where ATIS text can be read from
+          g aeroview.html "https://spaces.navcanada.ca/workspace/aeroview"
+          g spaces-root.html "https://spaces.navcanada.ca/"
+          head -c 4000 aeroview.html > aeroview-head.txt
+          grep -o -E '(src|href)="[^"]+"' aeroview.html spaces-root.html | sort -u | head -80 | tee aeroview-links.txt
+          mkdir js; i=0
+          for s in $(grep -o -h -E '(src|href)="[^"]+\.(js|mjs)[^"]*"' aeroview.html spaces-root.html | sed -E 's/(src|href)="([^"]+)"/\2/' | sort -u | head -40); do
+            i=$((i+1))
+            case "$s" in http*) u="$s";; //*) u="https:$s";; /*) u="https://spaces.navcanada.ca$s";; *) u="https://spaces.navcanada.ca/$s";; esac
+            curl -sS -L -m 60 -A "$UA" "$u" -o "js/$i.js" -w "$u %{http_code} %{size_download}\n" | tee -a js-http.txt || true
           done
-          cat hours.txt
-          g caps-s.xml "$GM?service=WMS&version=1.3.0&request=GetCapabilities&layer=$S"
-          g caps-e.xml "$GM?service=WMS&version=1.3.0&request=GetCapabilities&layer=$E"
-          grep -o -E '<Dimension[^>]*>[^<]*</Dimension>' caps-s.xml caps-e.xml | tee dims.txt
-          rm -f caps-s.xml caps-e.xml
-          # the same hour from the run before
-          T=$(date -u -d "+12 hours" +%Y-%m-%dT%H:00:00Z)
-          R=$(date -u -d "today 00:00" +%Y-%m-%dT00:00:00Z)
-          g "prev-run-e.png" "$GM?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=$E&bbox=$B&width=64&height=64&time=$T&dim_reference_time=$R"
-          g "prev-run-s.png" "$GM?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:4326&format=image/png&transparent=true&layers=$S&bbox=$B&width=64&height=64&time=$T&dim_reference_time=$R"
+          ls -la js | tee js-ls.txt
+          # chunks named inside the bundles
+          grep -o -h -E '"[A-Za-z0-9_./-]+\.(js|mjs)"' js/*.js 2>/dev/null | sort -u | head -200 > js-chunks.txt || true
+          grep -o -h -i -E '.{120}atis.{200}' js/*.js 2>/dev/null | head -c 30000 > js-atis.txt || true
+          grep -o -h -E 'https?://[A-Za-z0-9./_?=&%:{}$-]+' js/*.js aeroview.html 2>/dev/null | sort -u | head -200 > js-urls.txt || true
+          grep -o -h -E '"/[A-Za-z0-9/_{}$.-]*(api|v1|v2|graphql|workspace|aeroview|atis)[A-Za-z0-9/_{}$.?=&-]*"' js/*.js 2>/dev/null | sort -u | head -300 > js-paths.txt || true
+          rm -rf js
+          # guesses at an API
+          for u in "https://spaces.navcanada.ca/api/atis" "https://spaces.navcanada.ca/api/aeroview" "https://spaces.navcanada.ca/workspace/aeroview/api/atis" "https://spaces.navcanada.ca/api/v1/atis" "https://spaces.navcanada.ca/service/atis" "https://spaces.navcanada.ca/workspace/aeroview/CYWG" "https://spaces.navcanada.ca/manifest.json" "https://spaces.navcanada.ca/asset-manifest.json"; do
+            n=$(echo "$u" | sed 's/[^A-Za-z0-9]/_/g' | tail -c 60)
+            g "guess-$n.txt" "$u"; head -c 400 "guess-$n.txt"; echo
+          done
+          # US digital ATIS
+          g datis-kmsp.json "https://datis.clowd.io/api/KMSP"
+          g datis-kjfk.json "https://datis.clowd.io/api/KJFK"
+          g datis-kgfk.json "https://datis.clowd.io/api/KGFK"
+          g datis-all.json "https://datis.clowd.io/api/all"
+          g datis-stations.json "https://datis.clowd.io/api/stations"
+          g atisinfo-kmsp.json "https://atis.info/api/KMSP"
+          for f in datis-kmsp.json datis-kjfk.json datis-kgfk.json datis-stations.json atisinfo-kmsp.json; do echo "== $f"; head -c 1500 "$f"; echo; done | tee datis.txt
+          python3 -c "import json; d=json.load(open('datis-all.json')); print(len(d)); print(sorted(set(x.get('airport') for x in d)))" | tee datis-all.txt || true
           ls -la | tee ls.txt
           find . -size +1M -delete
           git init -q
