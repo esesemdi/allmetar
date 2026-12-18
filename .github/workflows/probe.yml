@@ -19,40 +19,7 @@ jobs:
           g() { # name url
             curl -sS -L -m 40 -A "$UA" "$2" -o "$1" -w "$1 %{http_code} %{content_type} %{size_download}\n" 2>&1 | tee -a http.txt
           }
-          # --- round 6b: how the NC-SPACES pages get their data
-          B="https://spaces.navcanada.ca"
-          g aeroview.html "$B/workspace/aeroview"
-          mkdir js
-          grep -o -E '/assets/[A-Za-z0-9_.-]+\.js' aeroview.html | sort -u > todo.txt
-          : > done.txt
-          for round in 1 2 3; do
-            for a in $(comm -23 <(sort -u todo.txt) <(sort -u done.txt)); do
-              n=$(basename "$a")
-              curl -sS -L -m 60 -A "$UA" "$B$a" -o "js/$n" || true
-              echo "$a" >> done.txt
-            done
-            # modules named inside what was fetched
-            grep -o -h -E '(\./|/assets/)[A-Za-z0-9_.-]+\.js' js/*.js 2>/dev/null | sed -E 's#^\./#/assets/#' | sort -u >> todo.txt
-          done
-          ls js | wc -l | tee js-count.txt
-          du -sh js | tee -a js-count.txt
-          cut() { head -c "$1"; }
-          grep -o -h -i -E '.{160}aeroview.{260}' js/*.js | cut 40000 > js-aeroview.txt || true
-          grep -o -h -E '.{200}[^A-Za-z](ATIS|Atis|atis)[^a-z].{300}' js/*.js | cut 60000 > js-atis.txt || true
-          grep -o -h -E '.{120}remoteEntry.{200}' js/*.js | cut 20000 > js-remote.txt || true
-          grep -o -h -E 'https?://[A-Za-z0-9./_?=&%:{}$@-]*navcanada[A-Za-z0-9./_?=&%:{}$@-]*' js/*.js | sort -u | cut 20000 > js-nc-urls.txt || true
-          grep -o -h -E 'wss?://[A-Za-z0-9./_?=&%:{}$@-]+' js/*.js | sort -u | cut 5000 > js-ws.txt || true
-          grep -o -h -E '["`'"'"']/[A-Za-z0-9_/{}$.-]*(api|service|data|feed|socket)[A-Za-z0-9_/{}$.?=&-]*["`'"'"']' js/*.js | sort -u | cut 30000 > js-paths.txt || true
-          grep -o -h -E '.{100}(baseURL|baseUrl|VITE_[A-Z_]+|import\.meta\.env)[^;]{0,200}' js/*.js | cut 20000 > js-env.txt || true
-          grep -o -h -E '.{140}workspaces?[A-Za-z]*\s*[:=]\s*\[.{400}' js/*.js | cut 30000 > js-workspaces.txt || true
-          grep -l -i -E 'aeroview' js/*.js | tee js-aeroview-files.txt || true
-          grep -l -E '[^A-Za-z](ATIS|Atis)[^a-z]' js/*.js | tee js-atis-files.txt || true
-          wc -c js-*.txt
-          rm -rf js
-          for u in "$B/config.json" "$B/api/config" "$B/api/workspaces" "$B/api/v1/workspaces" "$B/env.js" "$B/config.js" "$B/assets/remoteEntry.js" "$B/aeroview/assets/remoteEntry.js" "$B/workspace/aeroview/assets/remoteEntry.js"; do
-            n=$(echo "$u" | sed 's/[^A-Za-z0-9]/_/g' | tail -c 50)
-            g "guess-$n.txt" "$u"; head -c 300 "guess-$n.txt" | tr '\n' ' '; echo
-          done
+          # --- nothing to look up at the moment
           ls -la | tee ls.txt
           find . -size +1M -delete
           git init -q
