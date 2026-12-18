@@ -185,6 +185,38 @@ public final class App {
         return null;
     }
 
+    private static final java.util.Map<String, List<io.github.esesemdi.allmetar.core.Runway>> RUNWAYS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Set<String> READING_RUNWAYS =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * The runways of an aerodrome as the bundled table has them, with where their ends are (a
+     * saved location may date from before the table knew that). Read in the background the first
+     * time: until then this is null, and listeners hear when it is there. Empty when not listed.
+     */
+    public static List<io.github.esesemdi.allmetar.core.Runway> bundledRunways(Context c, final String id) {
+        List<io.github.esesemdi.allmetar.core.Runway> known = RUNWAYS.get(id);
+        if (known != null) {
+            return known;
+        }
+        if (READING_RUNWAYS.add(id)) {
+            final Context app = c.getApplicationContext();
+            new Thread(() -> {
+                Airport a = null;
+                try {
+                    a = airport(app, id);
+                } catch (RuntimeException e) {
+                    // drawn without it
+                }
+                RUNWAYS.put(id, a == null ? java.util.Collections.<io.github.esesemdi.allmetar.core.Runway>emptyList()
+                        : a.runways);
+                notifyChanged(app);
+            }, "runways").start();
+        }
+        return null;
+    }
+
     /** Full bundled record for one aerodrome, or null. Use off the main thread. */
     public static Airport airport(Context c, String id) {
         try (InputStream in = c.getApplicationContext().getAssets().open(AIRPORTS_ASSET)) {

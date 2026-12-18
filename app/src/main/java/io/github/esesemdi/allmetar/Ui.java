@@ -1,5 +1,6 @@
 package io.github.esesemdi.allmetar;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -18,12 +19,23 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-/** Small helpers for building the black-and-white screens in code. */
+/**
+ * Small helpers for building the black-and-white screens in code. The screens are white on black
+ * or, when the user turns the light look on, black on white: the colours below are set for the
+ * one in use before a screen is built.
+ */
 final class Ui {
-    static final int BG = 0xFF000000;
-    static final int FG = 0xFFFFFFFF;
-    static final int DIM = 0xFF9E9E9E;
-    static final int LINE = 0xFF2B2B2B;
+    static int BG = 0xFF000000;
+    static int FG = 0xFFFFFFFF;
+    static int DIM = 0xFF9E9E9E;
+    static int LINE = 0xFF2B2B2B;
+    /** Fainter than DIM: rings and empty boxes in drawings, hints in fields. */
+    static int FAINT = 0xFF5A5A5A;
+    /** True while the light look (black on white) is in use. */
+    static boolean light;
+
+    private static final String LOOK = "look";
+    private static final String KEY_LIGHT = "light";
 
     private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm'Z'", Locale.US)
             .withZone(ZoneOffset.UTC);
@@ -35,6 +47,56 @@ final class Ui {
             .withZone(ZoneOffset.UTC);
 
     private Ui() {
+    }
+
+    static boolean isLight(Context c) {
+        return c.getSharedPreferences(LOOK, Context.MODE_PRIVATE).getBoolean(KEY_LIGHT, false);
+    }
+
+    /** Remembers the look; screens take it on when they are next built. */
+    static void setLight(Context c, boolean on) {
+        c.getSharedPreferences(LOOK, Context.MODE_PRIVATE).edit().putBoolean(KEY_LIGHT, on).apply();
+        colours(on);
+    }
+
+    private static void colours(boolean on) {
+        light = on;
+        BG = on ? 0xFFFFFFFF : 0xFF000000;
+        FG = on ? 0xFF000000 : 0xFFFFFFFF;
+        DIM = on ? 0xFF6B6B6B : 0xFF9E9E9E;
+        LINE = on ? 0xFFD4D4D4 : 0xFF2B2B2B;
+        FAINT = on ? 0xFFA6A6A6 : 0xFF5A5A5A;
+    }
+
+    /** First thing in onCreate, before the screen's own start-up: sets the colours and the theme. */
+    static void theme(Activity a) {
+        colours(isLight(a));
+        a.setTheme(light ? R.style.AppThemeLight : R.style.AppTheme);
+    }
+
+    /** Dark clock and buttons on the system bars of a light screen, light ones on a dark screen. */
+    @SuppressWarnings("deprecation")
+    static void bars(Activity a) {
+        try {
+            a.getWindow().setStatusBarColor(BG);
+            a.getWindow().setNavigationBarColor(BG);
+            View decor = a.getWindow().getDecorView();
+            int dark = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int flags = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(light ? flags | dark : flags & ~dark);
+        } catch (RuntimeException ignored) {
+            // the bars keep what the theme gave them
+        }
+    }
+
+    /** What makes a report LIFR, the ceiling when it is that low, the wind arrows. */
+    static int red() {
+        return light ? 0xFFC62828 : 0xFFFF5252;
+    }
+
+    /** What meets a weather watch target: yellow on black, a dark amber on white, where yellow cannot be read. */
+    static int yellow() {
+        return light ? 0xFF9A6200 : 0xFFFFEB3B;
     }
 
     static int dp(Context c, float v) {
@@ -65,13 +127,13 @@ final class Ui {
     static int categoryColor(int category) {
         switch (category) {
             case io.github.esesemdi.allmetar.core.Category.VFR:
-                return 0xFF4CAF50;
+                return light ? 0xFF2E7D32 : 0xFF4CAF50;
             case io.github.esesemdi.allmetar.core.Category.MVFR:
-                return 0xFF42A5F5;
+                return light ? 0xFF1565C0 : 0xFF42A5F5;
             case io.github.esesemdi.allmetar.core.Category.IFR:
-                return 0xFFFF5252;
+                return light ? 0xFFD32F2F : 0xFFFF5252;
             case io.github.esesemdi.allmetar.core.Category.LIFR:
-                return 0xFFE040FB;
+                return light ? 0xFFAA00FF : 0xFFE040FB;
             default:
                 return 0;
         }

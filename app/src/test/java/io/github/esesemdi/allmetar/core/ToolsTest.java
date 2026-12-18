@@ -223,4 +223,138 @@ public class ToolsTest {
         assertTrue(!Sky.of("CYWG 270000Z 17012KT 15SM 01/M01 A2998").reported);
         assertTrue(!Sky.of(null).reported);
     }
+
+    // ------------------------------------------------------------ runway layout
+
+    private static Runway rw(String low, String high, String len, String wid, String surface,
+                             double la, double lo, double ha, double ho) {
+        return new Runway(low, high, len, wid, surface, true, false, false, la, lo, ha, ho);
+    }
+
+    @Test
+    public void runwaysAreLaidOutWhereTheyLie() {
+        // Winnipeg: 18/36 runs north-south, 13/31 crosses it well south of its middle; 07/25 is closed
+        java.util.List<Runway> bundled = java.util.Arrays.asList(
+                new Runway("07", "25", "4500", "200", "ASP", false, true, false, 49.9086, -97.2353, 49.9117, -97.2169),
+                rw("13", "31", "8841", "200", "ASP", 49.9128, -97.2522, 49.8953, -97.2272),
+                rw("18", "36", "11000", "200", "ASP", 49.9253, -97.2342, 49.8956, -97.2417));
+        // what an older version saved: no positions
+        java.util.List<Runway> saved = java.util.Arrays.asList(
+                new Runway("07", "25", "4500", "200", "ASP", false, true),
+                new Runway("13", "31", "8841", "200", "ASP", true, false),
+                new Runway("18", "36", "11000", "200", "ASP", true, false));
+        RunwayLayout l = RunwayLayout.of(saved, bundled, 2.7);
+        assertTrue(l.real);
+        assertEquals("the closed runway is left out", 2, l.strips.size());
+        RunwayLayout.Strip r13 = l.strips.get(0);
+        RunwayLayout.Strip r18 = l.strips.get(1);
+        assertEquals("13", r13.lowEnd);
+        assertEquals("within a few percent of the published length", 8841, r13.lengthFt(), 300);
+        assertEquals(11000, r18.lengthFt(), 300);
+        assertEquals(137.3, r13.heading, 1.0);
+        assertEquals(189.3, r18.heading, 1.0);
+        assertTrue("18 is the north end", r18.y1 > r18.y2);
+        assertTrue("13 is the north-west end", r13.x1 < r13.x2 && r13.y1 > r13.y2);
+        // they cross about a quarter of the way up 18/36 from its south end, not in the middle
+        double t = ((r13.x1 + r13.x2) / 2 - r18.x1) * (r18.x2 - r18.x1) + ((r13.y1 + r13.y2) / 2 - r18.y1) * (r18.y2 - r18.y1);
+        t /= r18.lengthFt() * r18.lengthFt();
+        assertTrue("the middle of 13/31 lies towards the south end of 18/36: " + t, t > 0.55 && t < 0.95);
+        assertEquals(PAVED(), r13.surface);
+        assertTrue(l.radiusFt > 5000 && l.radiusFt < 7000);
+        for (RunwayLayout.Strip s : l.strips) {
+            assertTrue(Math.hypot(s.x1, s.y1) <= l.radiusFt + 1 && Math.hypot(s.x2, s.y2) <= l.radiusFt + 1);
+        }
+    }
+
+    private static int PAVED() {
+        return RunwayLayout.PAVED;
+    }
+
+    @Test
+    public void theDrawingIsCentredOnTheSmallestCircleAroundTheRunwayEnds() {
+        // two points: the circle on them as a diameter
+        double[] c = RunwayLayout.smallestCircle(new double[]{0, 10}, new double[]{0, 0});
+        assertEquals(5, c[0], 1e-9);
+        assertEquals(5, c[2], 1e-9);
+        // a right triangle: the circle on its longest side; the fourth point inside changes nothing
+        c = RunwayLayout.smallestCircle(new double[]{0, 6, 0, 1}, new double[]{0, 0, 8, 1});
+        assertEquals(3, c[0], 1e-9);
+        assertEquals(4, c[1], 1e-9);
+        assertEquals(5, c[2], 1e-9);
+        // an equal-sided triangle: the circle through all three
+        c = RunwayLayout.smallestCircle(new double[]{-1, 1, 0}, new double[]{0, 0, Math.sqrt(3)});
+        assertEquals(0, c[0], 1e-9);
+        assertEquals(2 / Math.sqrt(3), c[2], 1e-9);
+        // a long runway with a short one off one end (as at Brandon): every end is inside, two are on the edge
+        java.util.List<Runway> two = java.util.Arrays.asList(
+                rw("08", "26", "6500", "150", "ASP", 49.9096, -100.0064, 49.9103, -99.9372),
+                rw("14", "32", "3000", "100", "TURF", 49.9156, -99.9517, 49.9079, -99.9364));
+        RunwayLayout l = RunwayLayout.of(two, null, 5);
+        int onEdge = 0;
+        for (RunwayLayout.Strip s : l.strips) {
+            for (double far : new double[]{Math.hypot(s.x1, s.y1), Math.hypot(s.x2, s.y2)}) {
+                assertTrue(far <= l.radiusFt + 1);
+                if (far > l.radiusFt - 1) {
+                    onEdge++;
+                }
+            }
+        }
+        assertTrue("the circle is as small as it can be", onEdge >= 2);
+        assertEquals(RunwayLayout.UNPAVED, l.strips.get(1).surface);
+    }
+
+    @Test
+    public void runwaysWithoutKnownEndsGoThroughTheMiddleInProportion() {
+        java.util.List<Runway> strips = java.util.Arrays.asList(
+                new Runway("09", "27", "3000", "120", "GRASS", false, false),
+                new Runway("17", "35", "2500", "200", "TURF", false, false),
+                new Runway("H1", "", "", "", "ASP", false, false));
+        RunwayLayout l = RunwayLayout.of(strips, null, 3);
+        assertTrue(!l.real);
+        assertEquals("a helipad is not a runway", 2, l.strips.size());
+        assertEquals(93, l.strips.get(0).heading, 0.01);
+        assertEquals(173, l.strips.get(1).heading, 0.01);
+        assertEquals(3000, l.strips.get(0).lengthFt(), 0.5);
+        assertEquals(2500, l.strips.get(1).lengthFt(), 0.5);
+        assertEquals(0, (l.strips.get(0).x1 + l.strips.get(0).x2) / 2, 0.5);
+        assertEquals(1500, l.radiusFt, 1);
+        assertEquals(RunwayLayout.UNPAVED, l.strips.get(0).surface);
+        // one runway known and one not: all through the middle rather than half and half
+        java.util.List<Runway> mixed = java.util.Arrays.asList(
+                rw("13", "31", "8841", "200", "ASP", 49.9128, -97.2522, 49.8953, -97.2272),
+                new Runway("18", "36", "11000", "200", "ASP", true, false));
+        assertTrue(!RunwayLayout.of(mixed, null, 3).real);
+        // parallel runways are put side by side
+        java.util.List<Runway> pair = java.util.Arrays.asList(
+                new Runway("13L", "31R", "3000", "150", "ASP", true, false),
+                new Runway("13R", "31L", "7000", "200", "ASP", true, false));
+        RunwayLayout p = RunwayLayout.of(pair, null, 0);
+        double mx0 = (p.strips.get(0).x1 + p.strips.get(0).x2) / 2;
+        double mx1 = (p.strips.get(1).x1 + p.strips.get(1).x2) / 2;
+        assertTrue(Math.abs(mx0 - mx1) > 300);
+        assertEquals(0, RunwayLayout.of(new java.util.ArrayList<Runway>(), null, 0).strips.size());
+        // true headings in the far north, and no variation known
+        assertEquals(160, RunwayLayout.trueHeading("16T", 25), 0.01);
+        assertEquals(160, RunwayLayout.trueHeading("16", Double.NaN), 0.01);
+        assertEquals(RunwayLayout.WATER, RunwayLayout.surface("WATER"));
+        assertEquals(RunwayLayout.PAVED, RunwayLayout.surface("ASPH/GRASS"));
+        assertEquals(RunwayLayout.UNPAVED, RunwayLayout.surface("GVL"));
+        assertEquals(RunwayLayout.UNKNOWN, RunwayLayout.surface(""));
+    }
+
+    @Test
+    public void runwayEndsSurviveSavingAndComeFromTheBundledTable() throws Exception {
+        Runway r = rw("18", "36", "11000", "200", "ASP", 49.9253, -97.2342, 49.8956, -97.2417);
+        assertTrue(r.placed());
+        assertTrue(!new Runway("18", "36", "11000", "200", "ASP", true, false).placed());
+        String table = "A\tCYWG\tWinnipeg\tWinnipeg\tMB\tCA\t783\t49.9100\t-97.2399\tL\tYWG\t2.7\n"
+                + "R\t13\t31\t8841\t200\tASP\t1\t0\t49.91280\t-97.25220\t49.89530\t-97.22720\n"
+                + "R\t18\t36\t11000\t200\tASP\t1\t0\n"
+                + "A\tCYXX\tOther\tX\tBC\tCA\t10\t49\t-122\tS\t\t15\n";
+        Airport a = AirportIndex.find(new java.io.ByteArrayInputStream(table.getBytes("UTF-8")), "CYWG");
+        assertEquals(2, a.runways.size());
+        assertTrue(a.runways.get(0).placed());
+        assertEquals(-97.2522, a.runways.get(0).lowLon, 1e-6);
+        assertTrue("a line in the old format still reads", !a.runways.get(1).placed());
+    }
 }

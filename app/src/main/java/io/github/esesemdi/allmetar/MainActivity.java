@@ -30,7 +30,7 @@ import io.github.esesemdi.allmetar.core.Sync;
  * and TOOLS (the flight computer). The name in the top left corner is typed out letter by letter,
  * in turn the app's name and the section's; a tap on it moves to the other section.
  */
-public final class MainActivity extends Activity {
+public final class MainActivity extends BaseActivity {
     /** Refresh on opening the app when the data is older than this (seconds). */
     static final long STALE_AFTER = 10 * 60;
     /** A METAR older than this is flagged as old (seconds). */
@@ -135,6 +135,15 @@ public final class MainActivity extends Activity {
         brand.setContentDescription("Switch section");
         brand.setOnClickListener(v -> show((section + 1) % SECTIONS.length, true));
         bar.addView(brand, Ui.weighted());
+        // the look: white on black, or black on white
+        TextView look = Ui.action(this, Ui.light ? "DARK" : "LIGHT", v -> {
+            Ui.setLight(this, !Ui.light);
+            recreate();
+        });
+        look.setTextSize(11);
+        look.setTextColor(Ui.DIM);
+        look.setContentDescription(Ui.light ? "Dark mode" : "Light mode");
+        bar.addView(look);
         addButton = Ui.action(this, "+", v -> add());
         addButton.setTextSize(24);
         addButton.setContentDescription("Add location");

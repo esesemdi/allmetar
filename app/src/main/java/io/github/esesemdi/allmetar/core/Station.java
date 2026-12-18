@@ -61,6 +61,10 @@ public final class Station {
     /** Distance and direction to the nearest of them, e.g. "34 NM NE"; "" when there are none. */
     public final String hotspotNear;
     public final long hotspotsAt;
+    /** The ATIS recordings last read; empty when the aerodrome has none that can be read. */
+    public final List<Atis.Item> atis;
+    /** Epoch seconds the ATIS was last asked for and answered; 0 when never. */
+    public final long atisAt;
     /** Wildfires within 100 NM that the fire agencies report as not out, nearest first. */
     public final List<FireMap.Fire> fires;
     /** How many of those there are in all (the list keeps the nearest); -1 when not looked up yet. */
@@ -99,6 +103,8 @@ public final class Station {
         this.hotspots = e.hotspots;
         this.hotspotNear = e.hotspotNear == null ? "" : e.hotspotNear;
         this.hotspotsAt = e.hotspotsAt;
+        this.atis = Collections.unmodifiableList(new ArrayList<>(e.atis));
+        this.atisAt = e.atisAt;
         this.fires = Collections.unmodifiableList(new ArrayList<>(e.fires));
         this.fireCount = e.fireCount;
     }
@@ -144,6 +150,8 @@ public final class Station {
         e.hotspots = hotspots;
         e.hotspotNear = hotspotNear;
         e.hotspotsAt = hotspotsAt;
+        e.atis = new ArrayList<>(atis);
+        e.atisAt = atisAt;
         e.fires = new ArrayList<>(fires);
         e.fireCount = fireCount;
         return e;
@@ -204,6 +212,8 @@ public final class Station {
         public int hotspots = -1;
         public String hotspotNear = "";
         public long hotspotsAt;
+        public List<Atis.Item> atis = new ArrayList<>();
+        public long atisAt;
         public List<FireMap.Fire> fires = new ArrayList<>();
         public int fireCount = -1;
 
@@ -392,6 +402,14 @@ public final class Station {
         m.put("hotspots", hotspots);
         m.put("hotspotNear", hotspotNear);
         m.put("hotspotsAt", hotspotsAt);
+        if (atisAt > 0) {
+            List<Object> recordings = new ArrayList<>();
+            for (Atis.Item x : atis) {
+                recordings.add(x.toJson());
+            }
+            m.put("atis", recordings);
+            m.put("atisAt", atisAt);
+        }
         List<Object> reported = new ArrayList<>();
         for (FireMap.Fire f : fires) {
             reported.add(f.toJson());
@@ -468,6 +486,10 @@ public final class Station {
         e.hotspots = (int) Json.lng(m, "hotspots", -1);
         e.hotspotNear = Json.str(m, "hotspotNear", "");
         e.hotspotsAt = Json.lng(m, "hotspotsAt", 0);
+        for (Object o : Json.arr(m.get("atis"))) {
+            e.atis.add(Atis.Item.fromJson(Json.obj(o)));
+        }
+        e.atisAt = Json.lng(m, "atisAt", 0);
         for (Object o : Json.arr(m.get("fires"))) {
             e.fires.add(FireMap.Fire.fromJson(Json.obj(o)));
         }

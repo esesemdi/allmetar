@@ -21,7 +21,7 @@ import android.widget.TextView;
 import java.io.File;
 
 /** One picture on the whole screen: pinch to zoom, drag to move, double tap to zoom in and back, turn. */
-public final class ImageActivity extends Activity {
+public final class ImageActivity extends BaseActivity {
     private static final String EXTRA_PATH = "path";
     private static final String EXTRA_TITLE = "title";
     private static final String EXTRA_INVERT = "invert";

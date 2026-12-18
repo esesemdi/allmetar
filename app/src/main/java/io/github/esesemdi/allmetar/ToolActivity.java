@@ -32,7 +32,7 @@ import io.github.esesemdi.allmetar.core.Runway;
 import io.github.esesemdi.allmetar.core.Station;
 
 /** One calculation of the flight computer: fields to fill in, the answer underneath. */
-public final class ToolActivity extends Activity {
+public final class ToolActivity extends BaseActivity {
     static final String EXTRA_TOOL = "tool";
     static final String PREFS = "tools";
     /** Fields a saved location can fill in. */

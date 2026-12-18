@@ -1,6 +1,7 @@
 package io.github.esesemdi.allmetar.core;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.fail;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -441,5 +442,102 @@ public class DecodeTest {
         assertEquals(1, Decode.areaRanges("FL280/380").length);
         assertEquals(1, Decode.areaRanges("281725/282125").length);
         assertEquals(1, Decode.areaRanges("W09830/25").length);
+    }
+
+    // ------------------------------------------------------------ ATIS
+
+    private static String atis(String text, String word) {
+        int[][] whole = Decode.wordRanges(text);
+        int[][] shown = Decode.atisRanges(text);
+        assertEquals(whole.length, shown.length);
+        String[] words = new String[whole.length];
+        int at = -1;
+        for (int i = 0; i < whole.length; i++) {
+            words[i] = text.substring(whole[i][0], whole[i][1]);
+            if (at < 0 && text.substring(shown[i][0], shown[i][1]).equals(word)) {
+                at = i;
+            }
+        }
+        assertTrue("word not found: " + word, at >= 0);
+        Decode.Hit h = Decode.decode(Decode.ATIS, words, at);
+        return h == null ? null : h.text;
+    }
+
+    @Test
+    public void atisTextIsExplainedWordByWord() {
+        String msp = "MSP ARR INFO M 2353Z. 29008KT 10SM SCT041 M01/M07 A3011 (THREE ZERO ONE ONE) RMK AO2 SLP208 "
+                + "T10061067. SIMUL DEPENDENT, ILS RWY 30L APCH IN USE, ILS RWY 30R APCH IN USE. NOTICE TO AIRMEN. "
+                + "RWYS 4, 22 CLSD. BA ADZYS IN EFCT. CTN, BIRDS NEAR MSP. ALL ACFT CTC METERING ON 133.57 WHEN READY. "
+                + "...ADVS YOU HAVE INFO M.";
+        assertEquals("The airport this recording is for.", atis(msp, "MSP"));
+        assertTrue(atis(msp, "ARR").startsWith("Arrival"));
+        assertTrue(atis(msp, "INFO").startsWith("Information: the letter"));
+        assertTrue(atis(msp, "M").startsWith("Information Mike."));
+        assertEquals("Weather observed at 23:53 UTC.", atis(msp, "2353Z"));
+        // the weather sentence reads as a METAR does
+        assertEquals("Wind from 290\u00b0 true at 8 kt.", atis(msp, "29008KT"));
+        assertEquals("Visibility 10 statute miles.", atis(msp, "10SM"));
+        assertTrue(atis(msp, "SCT041").contains("4,100 ft"));
+        assertEquals("Temperature \u22121 \u00b0C, dew point \u22127 \u00b0C.", atis(msp, "M01/M07"));
+        assertEquals("Altimeter setting 30.11 inches of mercury.", atis(msp, "A3011"));
+        assertEquals("The number before it as it is said aloud: 3011.", atis(msp, "THREE"));
+        assertTrue("remarks are remarks", atis(msp, "SLP208").contains("1020.8"));
+        // and the rest as clipped English
+        assertTrue(atis(msp, "SIMUL").startsWith("Simultaneous"));
+        assertTrue(atis(msp, "ILS").startsWith("Instrument landing system"));
+        assertEquals("Runway 30 left.", atis(msp, "30L"));
+        assertEquals("Runway 22.", atis(msp, "22"));
+        assertEquals("Runways.", atis(msp, "RWYS"));
+        assertEquals("Braking action.", atis(msp, "BA"));
+        assertEquals("Advisories.", atis(msp, "ADZYS"));
+        assertEquals("Caution.", atis(msp, "CTN"));
+        assertEquals("Radio frequency 133.57 MHz.", atis(msp, "133.57"));
+        assertTrue(atis(msp, "ADVS").startsWith("Advise"));
+        assertNotNull("words a NOTAM also uses", atis(msp, "CLSD"));
+        assertNotNull(atis(msp, "ACFT"));
+        assertNotNull(atis(msp, "APCH"));
+
+        String jfk = "JFK ATIS INFO K 2351Z. 24014KT 10SM FEW041 FEW250 04/M02 A3018 (THREE ZERO ONE EIGHT). "
+                + "APPROACH IN USE ILS RY 22L, ILS RY 22R. DEPG RY 22R. READBACK ALL RWY ASSIGNMENTS. ...ADVS YOU HAVE INFO K.";
+        assertTrue(atis(jfk, "ATIS").startsWith("Automatic terminal information service"));
+        assertTrue(atis(jfk, "K").startsWith("Information Kilo."));
+        assertEquals("Wind from 240\u00b0 true at 14 kt.", atis(jfk, "24014KT"));
+        assertEquals("Altimeter setting 30.18 inches of mercury.", atis(jfk, "A3018"));
+        assertEquals("Runway 22 left.", atis(jfk, "22L"));
+        assertEquals("Departing.", atis(jfk, "DEPG"));
+        assertEquals("Runway.", atis(jfk, "RY"));
+        // the brackets and full stops are not part of the words that are shown
+        int[][] shown = Decode.atisRanges("A3018 (THREE ZERO ONE EIGHT). ...ADVS YOU.");
+        String t = "A3018 (THREE ZERO ONE EIGHT). ...ADVS YOU.";
+        assertEquals("THREE", t.substring(shown[1][0], shown[1][1]));
+        assertEquals("EIGHT", t.substring(shown[4][0], shown[4][1]));
+        assertEquals("ADVS", t.substring(shown[5][0], shown[5][1]));
+        assertEquals("YOU", t.substring(shown[6][0], shown[6][1]));
+    }
+
+    @Test
+    public void atisAnswersAreReadAndOddOnesAreNotAProblem() throws Exception {
+        assertEquals(0, Atis.parse("{\"error\":\"No results found\"}").size());
+        assertEquals(0, Atis.parse("").size());
+        assertEquals(0, Atis.parse("[]").size());
+        assertEquals(0, Atis.parse("[{\"airport\":\"KJFK\",\"datis\":\"  \"}]").size());
+        assertEquals(1, Atis.parse("[{\"airport\":\"KJFK\",\"type\":\"combined\",\"code\":\"K\",\"datis\":\"JFK ATIS INFO K 2351Z.\\n 24014KT\"}]").size());
+        assertEquals("line breaks become spaces", "JFK ATIS INFO K 2351Z. 24014KT",
+                Atis.parse("[{\"airport\":\"KJFK\",\"type\":\"combined\",\"code\":\"K\",\"datis\":\"JFK ATIS INFO K 2351Z.\\n 24014KT\"}]").get(0).text);
+        assertEquals("INFORMATION KILO", new Atis.Item("combined", "K", "x", 0).title());
+        assertEquals("INFORMATION", new Atis.Item("combined", "", "x", 0).title());
+        try {
+            Atis.parse("<html>Bad gateway</html>");
+            fail("an error page is not an ATIS");
+        } catch (Feeds.FeedException expected) {
+            // as it should be
+        }
+        assertTrue(Atis.covered("KMSP", "US"));
+        assertTrue(Atis.covered("PANC", "US"));
+        assertTrue(Atis.covered("TJSJ", "PR"));
+        assertTrue(!Atis.covered("CYWG", "CA"));
+        assertTrue("a small strip with a code of letters and digits", !Atis.covered("K1D7", "US"));
+        assertTrue(!Atis.covered("CKK7", "CA"));
+        assertEquals("X-RAY", Atis.letterName("x"));
     }
 }

@@ -44,6 +44,9 @@ public class SyncTest {
         /** The lists of fires the Canadian and the US agencies report. */
         String reported = "{\"features\":[]}";
         String reportedUs = "{\"features\":[]}";
+        /** What the digital ATIS service answers, by airport; an airport not in here gets its "not found". */
+        final Map<String, String> atis = new HashMap<>();
+        boolean atisDown;
 
         @Override
         public long nowSec() {
@@ -60,6 +63,16 @@ public class SyncTest {
             for (String kv : url.substring(url.indexOf('?') + 1).split("&")) {
                 String[] p = kv.split("=", 2);
                 q.put(p[0], p.length > 1 ? p[1] : "");
+            }
+            if (url.startsWith(Atis.SOURCE)) {
+                String answer = atis.get(url.substring(Atis.SOURCE.length()));
+                if (atisDown) {
+                    throw new IOException("Server answered HTTP 502");
+                }
+                if (answer == null) {
+                    throw new IOException("Server answered HTTP 404");
+                }
+                return answer;
             }
             if (url.contains("/activefires/")) {
                 return reported;
@@ -584,6 +597,71 @@ public class SyncTest {
         s = store.get("CYWG");
         assertEquals(0, s.hotspots);
         assertEquals("", s.hotspotNear);
+    }
+
+    private static int asked(FakeFeeds f, String part) {
+        int n = 0;
+        for (String u : f.urls) {
+            if (u.contains(part)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    @Test
+    public void theAtisIsReadWhereItIsPublishedAsData() throws Exception {
+        FakeFeeds f = new FakeFeeds();
+        f.step.put("KMSP", 3600L);
+        f.step.put("KGFK", 3600L);
+        f.step.put("CYWG", 3600L);
+        Store store = newStore();
+        store.add(Station.create("KMSP", "", null));
+        store.add(Station.create("KGFK", "", null));
+        store.add(Station.create("CYWG", "", null));
+        Sync sync = new Sync(store, f, f, 0);
+        f.atis.put("KMSP", "[{\"airport\":\"KMSP\",\"type\":\"dep\",\"code\":\"Z\",\"datis\":\"MSP DEP INFO Z 2353Z. 29008KT 10SM SCT041 M01/M07 A3011. DEPARTING RWY 30L.\",\"time\":\"2353\",\"updatedAt\":\"2026-11-28T18:01:02.5015786Z\"},"
+                + "{\"airport\":\"KMSP\",\"type\":\"arr\",\"code\":\"M\",\"datis\":\"MSP ARR INFO M 2353Z. 29008KT 10SM SCT041 M01/M07 A3011. ILS RWY 30L APCH IN USE.\",\"time\":\"2353\",\"updatedAt\":\"2026-11-28T18:00:00Z\"}]");
+        sync.refreshAll();
+        Station s = store.get("KMSP");
+        assertEquals(2, s.atis.size());
+        assertEquals("arrival first", "ARRIVAL INFORMATION MIKE", s.atis.get(0).title());
+        assertEquals("DEPARTURE INFORMATION ZULU", s.atis.get(1).title());
+        assertTrue(s.atis.get(0).text.startsWith("MSP ARR INFO M 2353Z."));
+        assertEquals(f.now, s.atisAt);
+        assertTrue(s.atis.get(1).updated > 0);
+        assertEquals("an airport the service does not know has none", 0, store.get("KGFK").atis.size());
+        assertEquals("and that is remembered", f.now, store.get("KGFK").atisAt);
+        assertEquals("Canadian aerodromes are not asked for", 0, asked(f, Atis.SOURCE + "CYWG"));
+        assertEquals(0, store.get("CYWG").atisAt);
+
+        // it survives being saved
+        Station again = Station.fromJson(Json.obj(Json.parse(Json.write(s.toJson()))));
+        assertEquals(2, again.atis.size());
+        assertEquals("M", again.atis.get(0).code);
+        assertEquals(s.atisAt, again.atisAt);
+
+        // a refresh a minute later does not ask again; one after five minutes does, for the airport that has one
+        int before = asked(f, Atis.SOURCE);
+        f.now += 60;
+        sync.refreshStation("KMSP");
+        assertEquals(before, asked(f, Atis.SOURCE));
+        f.now += 300;
+        sync.refreshAll();
+        assertEquals(before + 1, asked(f, Atis.SOURCE));
+        assertEquals("the airport without one is asked once a day", 1, asked(f, Atis.SOURCE + "KGFK"));
+
+        // an outage keeps what was read
+        f.now += 600;
+        f.atisDown = true;
+        long readAt = store.get("KMSP").atisAt;
+        assertTrue("the ATIS service being away is not a failed update", sync.refreshAll());
+        assertEquals(2, store.get("KMSP").atis.size());
+        assertEquals(readAt, store.get("KMSP").atisAt);
+        f.atisDown = false;
+        f.now += 86400;
+        sync.refreshAll();
+        assertEquals(2, asked(f, Atis.SOURCE + "KGFK"));
     }
 
     @Test

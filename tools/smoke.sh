@@ -59,6 +59,18 @@ press_in() {
   echo "NOT FOUND for press: $1 $2" | tee -a "$OUT/problems.txt"
   return 1
 }
+# press_word ATTR VALUE REGEX: taps the first word of a report that matches (the report is found like press_in)
+press_word() {
+  dump
+  local xy
+  if xy=$(python3 tools/ui_find.py ui.xml "$1" "$2" TextView 0 word "$3" "$DENSITY"); then
+    adb shell input tap $xy
+    echo "press word $3 at $xy"
+    return 0
+  fi
+  echo "WORD NOT FOUND: $3 in $2" | tee -a "$OUT/problems.txt"
+  return 1
+}
 # find_xy ATTR VALUE [CLASS] [INDEX]: like tap, but only reports where the node is (and stays quiet)
 find_xy() { dump; python3 tools/ui_find.py ui.xml "$@"; }
 # scroll_to ATTR VALUE ...: scrolls the page up until the node is on screen
@@ -169,6 +181,10 @@ add_station() {
   sleep 2
 }
 
+# pixels per dp, to work out where a word of a report sits
+DENSITY=$(adb shell wm density | awk '/density/ {d=$NF} END {printf "%.4f", d / 160}')
+echo "density $DENSITY"
+
 adb install -r allmetar.apk || exit 1
 adb logcat -c
 # no "isn't responding" dialogs from the emulator's own apps over the app under test
@@ -184,6 +200,7 @@ sleep 25
 shot list-one
 add_station KGFK
 add_station CKK7
+add_station KMSP
 sleep 35
 shot list-three
 # the name in the corner is typed out, the app's and the section's in turn
@@ -322,11 +339,38 @@ if scroll_to content-desc "Wind on the runways"; then
   shot cywg-runway-compass-a
   sleep 0.4
   shot cywg-runway-compass-b
-  adb shell input swipe 540 1700 540 900 300; sleep 1
-  shot cywg-metar-in-words
+  # under it: what the wind means for each runway, then the METAR as it was sent
+  adb shell input swipe 540 1700 540 1100 300; sleep 1
+  shot cywg-current-metar
+  if find_xy text '/(METAR |SPECI )?CYWG \d{6}Z .*' TextView > /dev/null; then
+    # the altimeter setting also says the pressure altitude, the temperature the density altitude
+    if press_word text '/(METAR |SPECI )?CYWG \d{6}Z .*' 'A\d{4}'; then
+      sleep 2
+      shot decode-altimeter-with-pressure-altitude
+      tap text WEATHER; sleep 1
+    fi
+    if press_word text '/(METAR |SPECI )?CYWG \d{6}Z .*' 'M?\d{2}/M?\d{2}'; then
+      sleep 2
+      shot decode-temperature-with-density-altitude
+      tap text WEATHER; sleep 1
+    fi
+  else
+    echo "NO RAW METAR UNDER THE RUNWAYS" | tee -a "$OUT/problems.txt"
+  fi
+  dump
+  if grep -q 'text="PRESS ALT"' ui.xml; then
+    echo "THE METAR IN WORDS IS STILL THERE" | tee -a "$OUT/problems.txt"
+  fi
 else
   echo "NO RUNWAY COMPASS" | tee -a "$OUT/problems.txt"
 fi
+# a Canadian aerodrome with an ATIS: its frequency and the way to NAV CANADA's page
+if scroll_to text "Open NC-AeroView"; then
+  shot cywg-atis-link
+else
+  echo "NO ATIS LINK FOR CYWG" | tee -a "$OUT/problems.txt"
+fi
+adb shell input swipe 540 900 540 1900 200; adb shell input swipe 540 900 540 1900 200; sleep 1
 if scroll_to content-desc "Open reports"; then
   shot cywg-reports-closed
   tap content-desc "Open reports"; sleep 2
@@ -486,11 +530,40 @@ if scroll_to content-desc "Open fire and smoke"; then
 fi
 adb shell input keyevent 4
 sleep 2
+# --- a large US airport: runways where they lie, and the ATIS as text
+tap text KMSP TextView
+sleep 3
+tap text WEATHER
+sleep 6
+if scroll_to content-desc "Wind on the runways"; then
+  adb shell input swipe 540 1700 540 1000 300; sleep 1
+  shot kmsp-runways
+fi
+if scroll_to text ATIS; then
+  adb shell input swipe 540 1700 540 900 300; sleep 1
+  shot kmsp-atis
+  if find_xy text '/[A-Z]{3} (ARR |DEP |ATIS )?INFO [A-Z] \d{4}Z\.[\s\S]*' TextView > /dev/null; then
+    press_word text '/[A-Z]{3} (ARR |DEP |ATIS )?INFO [A-Z] \d{4}Z\.[\s\S]*' 'INFO' && { sleep 2; shot decode-atis-info; tap text WEATHER; sleep 1; }
+    press_word text '/[A-Z]{3} (ARR |DEP |ATIS )?INFO [A-Z] \d{4}Z\.[\s\S]*' 'A\d{4}' && { sleep 2; shot decode-atis-altimeter; tap text WEATHER; sleep 1; }
+    press_word text '/[A-Z]{3} (ARR |DEP |ATIS )?INFO [A-Z] \d{4}Z\.[\s\S]*' '(RWYS?|RY),?' && { sleep 2; shot decode-atis-runway; tap text WEATHER; sleep 1; }
+  else
+    echo "NO ATIS TEXT FOR KMSP" | tee -a "$OUT/problems.txt"
+  fi
+else
+  echo "NO ATIS SECTION FOR KMSP" | tee -a "$OUT/problems.txt"
+fi
+adb shell input keyevent 4
+sleep 2
 tap text CKK7 TextView
 sleep 3
 tap text WEATHER
 sleep 3
 shot ckk7-weather
+if scroll_to content-desc "Wind on the runways"; then
+  adb shell input swipe 540 1700 540 1000 300; sleep 1
+  shot ckk7-runways
+fi
+adb shell input swipe 540 900 540 1900 200; adb shell input swipe 540 900 540 1900 200; sleep 1
 tap text AERODROME
 sleep 2
 shot ckk7-aerodrome
@@ -595,6 +668,48 @@ fi
 tap content-desc "Switch section"
 sleep 2
 shot back-in-information
+
+# --- the light look: black on white, everywhere, and back
+if tap content-desc "Light mode"; then
+  sleep 3
+  shot light-list
+  tap text CYWG TextView
+  sleep 3
+  tap text AERODROME; sleep 2
+  shot light-aerodrome
+  if scroll_to content-desc "~daylight"; then
+    shot light-daylight
+  fi
+  adb shell input swipe 540 900 540 1900 200; adb shell input swipe 540 900 540 1900 200; sleep 1
+  tap text WEATHER; sleep 4
+  shot light-weather
+  if scroll_to content-desc "Wind on the runways"; then
+    adb shell input swipe 540 1700 540 900 300; sleep 1
+    shot light-runways
+    if press_word text '/(METAR |SPECI )?CYWG \d{6}Z .*' '\d{5}(G\d{2})?KT'; then
+      sleep 2
+      shot light-decode
+      tap text WEATHER; sleep 1
+    fi
+  fi
+  if scroll_to content-desc "Radar"; then
+    adb shell input swipe 540 1700 540 1000 300; sleep 6
+    shot light-radar
+  fi
+  adb shell input keyevent 4
+  sleep 2
+  tap content-desc "Switch section"; sleep 2
+  shot light-tools
+  if open_tool "Runway wind components"; then
+    shot light-tool
+    back_to_menu
+  fi
+  tap content-desc "Switch section"; sleep 2
+  tap content-desc "Dark mode"; sleep 3
+  shot dark-again
+else
+  echo "NO LIGHT MODE SWITCH" | tee -a "$OUT/problems.txt"
+fi
 
 # --- background job: state, forced run
 adb shell dumpsys jobscheduler > "$OUT/jobs-before.txt" 2>&1

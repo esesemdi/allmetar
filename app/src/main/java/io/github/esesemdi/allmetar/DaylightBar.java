@@ -13,6 +13,9 @@ import io.github.esesemdi.allmetar.core.Sun;
  * beginning and end of twilight below it, to go with the times written there.
  */
 final class DaylightBar extends View {
+    private static final int NIGHT = 0xFF000000;
+    private static final int TWILIGHT = 0xFF5A5A5A;
+    private static final int DAY = 0xFFFFFFFF;
     private final Sun sun;
     private final long start;
     private final long now;
@@ -50,14 +53,15 @@ final class DaylightBar extends View {
         boolean day = sun.sunrise != 0 && sun.sunset != 0;
         boolean twilight = sun.dawn != 0 && sun.dusk != 0;
         // night first, then what is lighter over it
-        paint.setColor(sun.upAllDay ? Ui.FG : !day && !twilight ? Ui.BG : twilight ? Ui.BG : 0xFF5A5A5A);
+        // the night is dark and the day is light whatever the screen around them looks like
+        paint.setColor(sun.upAllDay ? DAY : !day && !twilight ? NIGHT : twilight ? NIGHT : TWILIGHT);
         canvas.drawRect(0, top, w, bottom, paint);
         if (twilight) {
-            paint.setColor(0xFF5A5A5A);
+            paint.setColor(TWILIGHT);
             canvas.drawRect(x(sun.dawn), top, x(sun.dusk), bottom, paint);
         }
         if (day) {
-            paint.setColor(Ui.FG);
+            paint.setColor(DAY);
             canvas.drawRect(x(sun.sunrise), top, x(sun.sunset), bottom, paint);
         }
         paint.setStyle(Paint.Style.STROKE);
@@ -82,12 +86,13 @@ final class DaylightBar extends View {
             float nx = x(now);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(4 * d);
-            paint.setColor(Ui.BG);
+            paint.setColor(NIGHT);
             canvas.drawLine(nx, top, nx, bottom, paint);
             paint.setStrokeWidth(2 * d);
-            paint.setColor(Ui.FG);
+            paint.setColor(DAY);
             canvas.drawLine(nx, top, nx, bottom, paint);
             paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Ui.FG);
             float s = 4.5f * d;
             pointer.reset();
             pointer.moveTo(nx, top - 1 * d);

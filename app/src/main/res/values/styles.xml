@@ -11,4 +11,17 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:textColorPrimary">@android:color/white</item>
     </style>
+
+    <!-- The light look: black on white. Chosen on the main screen; see Ui.theme(). -->
+    <style name="AppThemeLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:colorBackground">@android:color/white</item>
+        <item name="android:colorPrimary">@android:color/white</item>
+        <item name="android:colorPrimaryDark">@android:color/white</item>
+        <item name="android:colorAccent">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:textColorPrimary">@android:color/black</item>
+    </style>
 </resources>

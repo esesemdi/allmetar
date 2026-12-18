@@ -24,7 +24,7 @@ import io.github.esesemdi.allmetar.core.Station;
 import io.github.esesemdi.allmetar.core.Store;
 
 /** Search the bundled aerodrome list and add a location. */
-public final class AddActivity extends Activity {
+public final class AddActivity extends BaseActivity {
     private static final int MAX_RESULTS = 40;
 
     private EditText input;

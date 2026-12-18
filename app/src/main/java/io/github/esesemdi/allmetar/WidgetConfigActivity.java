@@ -14,7 +14,7 @@ import java.util.List;
 import io.github.esesemdi.allmetar.core.Station;
 
 /** Shown when a widget is placed (or tapped while unassigned): pick which location it displays. */
-public final class WidgetConfigActivity extends Activity {
+public final class WidgetConfigActivity extends BaseActivity {
     private int widgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     private LinearLayout list;
 

@@ -121,6 +121,17 @@ public final class AirportIndex {
         return out;
     }
 
+    private static double degrees(String[] f, int at) {
+        if (at >= f.length || f[at].isEmpty()) {
+            return Double.NaN;
+        }
+        try {
+            return Double.parseDouble(f[at]);
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
+    }
+
     /** Full record for one aerodrome, or null when it is not in the file. */
     public static Airport find(InputStream in, String id) throws IOException {
         BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 64 * 1024);
@@ -139,7 +150,8 @@ public final class AirportIndex {
             while ((line = r.readLine()) != null && !line.startsWith("A\t")) {
                 String[] f = line.split("\t", -1);
                 if (f[0].equals("R") && f.length >= 8) {
-                    runways.add(new Runway(f[1], f[2], f[3], f[4], f[5], "1".equals(f[6]), "1".equals(f[7])));
+                    runways.add(new Runway(f[1], f[2], f[3], f[4], f[5], "1".equals(f[6]), "1".equals(f[7]), false,
+                            degrees(f, 8), degrees(f, 9), degrees(f, 10), degrees(f, 11)));
                 } else if (f[0].equals("F") && f.length >= 4) {
                     freqs.add(new Freq(f[1], f[2], f[3]));
                 }

@@ -27,7 +27,7 @@ import io.github.esesemdi.allmetar.core.Watch;
  * a target are yellow in that location's reports, and a notification is posted when a new TAF
  * starts to forecast one.
  */
-public final class WatchActivity extends Activity {
+public final class WatchActivity extends BaseActivity {
     static final String EXTRA_ID = "id";
     private static final String[] NAMES = {"CEILING", "VISIBILITY", "TEMPERATURE", "WIND", "GUST"};
     private static final String[] UNITS = {"FT", "SM", "°C", "KT", "KT"};
@@ -115,7 +115,7 @@ public final class WatchActivity extends Activity {
 
         TextView toggle = Ui.button(this, w.on ? "Watch is on" : "Watch is off", v -> save(w.withOn(!w.on)));
         if (w.on) {
-            toggle.setTextColor(ReportStyle.YELLOW);
+            toggle.setTextColor(Ui.yellow());
         }
         LinearLayout.LayoutParams lp = Ui.wrap();
         lp.topMargin = Ui.dp(this, 20);
@@ -153,7 +153,7 @@ public final class WatchActivity extends Activity {
                 row.addView(Ui.text(this, NAMES[h.parameter], 13, Ui.FG, true),
                         new LinearLayout.LayoutParams(Ui.dp(this, 128), ViewGroup.LayoutParams.WRAP_CONTENT));
                 row.addView(Ui.text(this, h.words + (h.from <= now ? "  NOW" : "  FROM " + Ui.dayHm(h.from)),
-                        13, ReportStyle.YELLOW, true), Ui.weighted());
+                        13, Ui.yellow(), true), Ui.weighted());
                 list.addView(row, Ui.fill());
             }
             TextView note = Ui.text(this, Alerts.allowed(this)

@@ -19,6 +19,8 @@ public final class Decode {
     public static final int NOTAM = 2;
     /** SIGMETs, AIRMETs and pilot reports. */
     public static final int AREA = 3;
+    /** The text of an ATIS recording. Its words are passed with their punctuation: it marks the sentences. */
+    public static final int ATIS = 4;
 
     private Decode() {
     }
@@ -50,6 +52,8 @@ public final class Decode {
                     return notam(words, index);
                 case AREA:
                     return area(words, index);
+                case ATIS:
+                    return atis(words, index);
                 default:
                     return null;
             }
@@ -78,6 +82,29 @@ public final class Decode {
         return out.toArray(new int[0][]);
     }
 
+    /**
+     * The words of an ATIS text, one for each of {@link #wordRanges} and in the same order, without
+     * the brackets and full stops around them: "(THREE" is THREE and "2353Z." is 2353Z.
+     */
+    public static int[][] atisRanges(String text) {
+        int[][] out = wordRanges(text);
+        for (int[] r : out) {
+            int a = r[0];
+            int b = r[1];
+            while (a < b && "(.".indexOf(text.charAt(a)) >= 0) {
+                a++;
+            }
+            while (b > a && ").,;:".indexOf(text.charAt(b - 1)) >= 0) {
+                b--;
+            }
+            if (b > a) {
+                r[0] = a;
+                r[1] = b;
+            }
+        }
+        return out;
+    }
+
     private static final Pattern PIREP_MARK = Pattern.compile("/(OV|TM|FLT|FL|TP|SK|WX|TA|WV|TB|IC|RM)(?=$|\\s|\\d|/|UNKN|DURC|DURD)");
 
     /**
@@ -99,6 +126,234 @@ public final class Decode {
             out.add(new int[]{from, word[1]});
         }
         return out.toArray(new int[0][]);
+    }
+
+    // ================================================================ ATIS
+
+    private static final java.util.Map<String, String> ATIS_WORDS = new java.util.HashMap<>();
+    private static final String[] SPOKEN = {"ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINER"};
+
+    static {
+        String[] pairs = {
+                "ATIS", "Automatic terminal information service: the recorded weather, runways in use and notices of an airport.",
+                "D-ATIS", "Digital ATIS: the recording as text.",
+                "ARR", "Arrival: this recording is for aircraft landing.",
+                "DEP", "Departure: this recording is for aircraft taking off.",
+                "ADVS", "Advise: tell the controller on first contact.",
+                "ADZY", "Advisory.",
+                "ADZYS", "Advisories.",
+                "EFCT", "In effect.",
+                "CTN", "Caution.",
+                "HLDSHRT", "Hold short: stop before the runway or taxiway named.",
+                "DEPG", "Departing.",
+                "DEPS", "Departures.",
+                "ARRS", "Arrivals.",
+                "LNDG", "Landing.",
+                "RY", "Runway.",
+                "RYS", "Runways.",
+                "RWYS", "Runways.",
+                "APCHS", "Approaches.",
+                "SIMUL", "Simultaneous: more than one runway is used at the same time.",
+                "VISUAL", "Visual approach: flown by looking at the runway, not on instruments.",
+                "VIS", "Visual, or visibility.",
+                "ILS", "Instrument landing system approach.",
+                "LOC", "Localizer approach: left and right guidance only.",
+                "RNAV", "Area navigation (GPS) approach.",
+                "RNP", "Required navigation performance approach.",
+                "LDA", "Localizer-type directional aid approach.",
+                "PRM", "Precision runway monitor: close parallel approaches watched by a dedicated controller.",
+                "LAHSO", "Land and hold short operations: landing aircraft may be told to stop before a crossing runway.",
+                "CTC", "Contact.",
+                "GC", "Ground control.",
+                "GND", "Ground control.",
+                "CD", "Clearance delivery.",
+                "CLNC", "Clearance.",
+                "DEL", "Delivery.",
+                "METERING", "Metering: the position that lines up departures before they call for pushback or taxi.",
+                "XPNDR", "Transponder.",
+                "BA", "Braking action.",
+                "RCC", "Runway condition code: 6 is dry, 0 is no braking at all.",
+                "LLWS", "Low-level wind shear.",
+                "WS", "Wind shear.",
+                "MICROBURST", "Microburst: a short, strong downdraft that spreads out at the ground.",
+                "NOTAMS", "Notices to airmen follow.",
+                "NUM", "Numerous.",
+                "ARPT", "Airport.",
+                "VCNTY", "Vicinity.",
+                "PIREPS", "Pilot reports.",
+                "HAZDS", "Hazards.",
+                "HIWAS", "Hazardous in-flight weather advisory service.",
+                "READBACK", "Read back: repeat the instruction to the controller.",
+                "TRSN", "Transition.",
+                "CONVERGING", "Converging: the runways in use point towards each other.",
+                "OTS", "Out of service.",
+                "UNMON", "Unmonitored.",
+                "CPDLC", "Controller-pilot data link: clearances sent as text.",
+                "PDC", "Pre-departure clearance sent as text.",
+                "DCL", "Departure clearance sent by data link.",
+                "TDWR", "Terminal Doppler weather radar.",
+                "ASDE-X", "Airport surface detection equipment: ground radar.",
+                "SFC", "Surface.",
+        };
+        for (int k = 0; k + 1 < pairs.length; k += 2) {
+            ATIS_WORDS.put(pairs[k], pairs[k + 1]);
+        }
+    }
+
+    private static int spoken(String word) {
+        for (int k = 0; k < SPOKEN.length; k++) {
+            if (SPOKEN[k].equals(word) || (k == 9 && "NINE".equals(word))) {
+                return k;
+            }
+        }
+        return -1;
+    }
+
+    private static String runwayName(String t) {
+        Matcher m = Pattern.compile("(\\d{1,2})([LRC]?)").matcher(t);
+        if (!m.matches()) {
+            return null;
+        }
+        String side = m.group(2).equals("L") ? " left" : m.group(2).equals("R") ? " right"
+                : m.group(2).equals("C") ? " centre" : "";
+        return "Runway " + num(m.group(1)) + side;
+    }
+
+    private static boolean endsSentence(String word) {
+        return word.endsWith(".") && !word.endsWith("..");
+    }
+
+    /**
+     * An ATIS reads: which airport and which letter, the weather as in a METAR, then the
+     * approaches and runways in use and the notices, in clipped English.
+     */
+    private static Hit atis(String[] w, int i) {
+        String t = trimPunctuation(w[i]);
+        while (t.startsWith(".")) {
+            t = t.substring(1);
+        }
+        if (t.isEmpty()) {
+            return null;
+        }
+        // the heading: "MSP ARR INFO M 2353Z."
+        int info = -1;
+        for (int j = 0; j < Math.min(w.length, 6); j++) {
+            String x = trimPunctuation(w[j]);
+            if (x.equals("INFO") || x.equals("INFORMATION")) {
+                info = j;
+                break;
+            }
+        }
+        int headEnd = -1;
+        if (info >= 0) {
+            headEnd = info;
+            for (int j = info + 1; j < Math.min(w.length, info + 4); j++) {
+                headEnd = j;
+                if (endsSentence(w[j])) {
+                    break;
+                }
+            }
+        }
+        if (info >= 0 && i <= headEnd) {
+            if (i < info && ATIS_WORDS.containsKey(t) && !t.equals("VIS")) {
+                return one(i, ATIS_WORDS.get(t));
+            }
+            if (i < info) {
+                return one(i, "The airport this recording is for.");
+            }
+            if (i == info) {
+                return one(i, "Information: the letter after it names this recording. A new recording gets the next letter.");
+            }
+            if (t.matches("[A-Z]")) {
+                return one(i, "Information " + capital(Atis.letterName(t).toLowerCase(Locale.US))
+                        + ". Say that you have it when you first call the controller.");
+            }
+            Matcher m = Pattern.compile("(\\d{2})(\\d{2})Z?").matcher(t);
+            if (m.matches()) {
+                return one(i, "Weather observed at " + m.group(1) + ":" + m.group(2) + " UTC.");
+            }
+        }
+        // the letter again where it is said at the end: "...ADVS YOU HAVE INFO M."
+        if (t.matches("[A-Z]") && i > 0 && trimPunctuation(w[i - 1]).matches("INFO|INFORMATION")) {
+            return one(i, "Information " + capital(Atis.letterName(t).toLowerCase(Locale.US)) + ".");
+        }
+        if (t.equals("INFO") || t.equals("INFORMATION")) {
+            return one(i, "Information.");
+        }
+        // digits said aloud: "(THREE ZERO ONE ONE)"
+        if (spoken(t) >= 0) {
+            int from = i;
+            int to = i;
+            while (from > 0 && spoken(trimPunctuation(w[from - 1])) >= 0) {
+                from--;
+            }
+            while (to + 1 < w.length && spoken(trimPunctuation(w[to + 1])) >= 0) {
+                to++;
+            }
+            if (to > from) {
+                StringBuilder digits = new StringBuilder();
+                for (int j = from; j <= to; j++) {
+                    digits.append(spoken(trimPunctuation(w[j])));
+                }
+                return new Hit(from, to, "The number before it as it is said aloud: " + digits + ".");
+            }
+        }
+        // the weather: the sentence after the heading, written as in a METAR
+        if (headEnd >= 0 && i > headEnd) {
+            int end = w.length - 1;
+            for (int j = headEnd + 1; j < w.length; j++) {
+                if (endsSentence(w[j])) {
+                    end = j;
+                    break;
+                }
+            }
+            if (i <= end) {
+                String[] part = new String[end - headEnd];
+                for (int j = 0; j < part.length; j++) {
+                    part[j] = trimPunctuation(w[headEnd + 1 + j]);
+                }
+                Hit h = metar(part, i - headEnd - 1);
+                if (h != null) {
+                    return new Hit(h.from + headEnd + 1, h.to + headEnd + 1, h.text);
+                }
+            }
+        }
+        // runways: "RWY 30L", "RWYS 4, 22", "RY 22R"
+        String name = runwayName(t);
+        if (name != null) {
+            for (int j = i - 1; j >= 0 && j >= i - 6; j--) {
+                String x = trimPunctuation(w[j]);
+                if (x.matches("RWY|RY|RWYS|RYS|RUNWAY|RUNWAYS")) {
+                    return one(i, name + ".");
+                }
+                if (runwayName(x) == null && !x.equals("AND")) {
+                    break;
+                }
+            }
+        }
+        if (t.matches("RWY|RUNWAY")) {
+            return one(i, "Runway.");
+        }
+        Matcher m = Pattern.compile("(\\d{3})\\.(\\d{1,3})").matcher(t);
+        if (m.matches() && num(m.group(1)) >= 118 && num(m.group(1)) <= 136) {
+            return one(i, "Radio frequency " + t + " MHz.");
+        }
+        m = Pattern.compile("(\\d{2})(\\d{2})Z").matcher(t);
+        if (m.matches()) {
+            return one(i, "At " + m.group(1) + ":" + m.group(2) + " UTC.");
+        }
+        String known = ATIS_WORDS.get(t);
+        if (known != null) {
+            return one(i, known);
+        }
+        // weather said again further on ("WIND 29008KT"), and everything a NOTAM would also say
+        String[] alone = {t};
+        Hit h = conditions(alone, 0, true);
+        if (h != null) {
+            return one(i, h.text);
+        }
+        h = notam(w, i);
+        return h;
     }
 
     // ================================================================ METAR

@@ -31,7 +31,7 @@ import io.github.esesemdi.allmetar.core.Station;
  * Distance, course and variation can be looked up between any two aerodromes of the bundled
  * list; the wind can be taken from the upper winds stored for a saved location.
  */
-public final class TripActivity extends Activity {
+public final class TripActivity extends BaseActivity {
     private static final String KEY = "trip";
     private static final String[] LEG_KEYS = {"from", "to", "dist", "tc", "alt", "wdir", "wspd", "var"};
 

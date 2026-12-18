@@ -48,6 +48,10 @@ public final class Sync {
     private static final long KEEP_AREA = HISTORY_DAYS * DAY;
     /** Fires are looked up again only after this many seconds. */
     private static final long FIRES_EVERY = 10 * 60;
+    /** An ATIS is re-recorded about every hour, and whenever something changes. */
+    private static final long ATIS_EVERY = 5 * 60;
+    /** How often an airport without a readable ATIS is asked again. */
+    private static final long NO_ATIS_EVERY = DAY;
     /** How often a location without reports of its own is checked for a nearby station. */
     private static final long NEAR_EVERY = 7 * DAY;
     private static final double NEAR_METAR_NM = 60;
@@ -135,6 +139,7 @@ public final class Sync {
                     ok &= notams(id);
                     ok &= area(id);
                     ok &= winds(id);
+                    atis(id);
                     fires(id);
                 }
                 return ok;
@@ -163,6 +168,7 @@ public final class Sync {
                     ok &= tafs(ids);
                 }
                 alert(id);
+                atis(id);
                 changed();
                 ok &= notams(id);
                 ok &= area(id);
@@ -604,6 +610,41 @@ public final class Sync {
         } catch (IOException | RuntimeException ex) {
             return false; // the last forecast stays
         }
+    }
+
+    /**
+     * The ATIS text, for the airports that publish it as data. A side dish like the fires: when
+     * the service does not answer, what was read before stays and the update still counts as done.
+     */
+    private void atis(final String id) {
+        Station st = store.get(id);
+        if (st == null || !Atis.covered(id, st.country())) {
+            return;
+        }
+        final long now = clock.nowSec();
+        long every = st.atis.isEmpty() ? NO_ATIS_EVERY : ATIS_EVERY;
+        if (st.atisAt > 0 && now - st.atisAt < every) {
+            return;
+        }
+        List<Atis.Item> read;
+        try {
+            pause();
+            read = Atis.parse(http.get(Atis.url(id)));
+        } catch (IOException | RuntimeException ex) {
+            String why = String.valueOf(ex.getMessage());
+            if (!why.contains("HTTP 404")) {
+                return; // stays as it was
+            }
+            read = new ArrayList<>(); // the service knows no ATIS for this airport
+        }
+        final List<Atis.Item> found = read;
+        store.update(id, new Store.Change() {
+            @Override
+            public void apply(Station.Edit e) {
+                e.atis = found;
+                e.atisAt = now;
+            }
+        });
     }
 
     /**

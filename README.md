@@ -23,7 +23,8 @@ Long-press the widget to change its location later.
 | --- | --- | --- |
 | List | Current METAR and flight category of each saved location | aviationweather.gov |
 | Weather | Current TAF | aviationweather.gov |
-| Weather | Current METAR taken apart: the cloud layers drawn with the ceiling marked, the runways in a compass with the wind blowing across them and the head and crosswind on each, then pressure altitude, density altitude and every group up to the remarks in words | worked out from the latest METAR |
+| Weather | Current METAR: the cloud layers drawn with the ceiling marked, the runways as they lie inside a compass with the wind blowing across them, the head and crosswind on each, then the METAR as it was sent | worked out from the latest METAR; runway positions from OurAirports |
+| Weather | ATIS as text (about 75 large US airports with a digital ATIS). For a Canadian aerodrome with an ATIS: its frequency and a button to NAV CANADA's NC-AeroView page, the only place its text is published | datis.clowd.io (community service for the FAA's digital ATIS) |
 | Weather, folded away | Reports: the 5 latest METARs with the SIGMETs, AIRMETs and pilot reports within 100 NM among them, newest first. A SIGMET or AIRMET in force is named on the fold. | aviationweather.gov, NAV CANADA CFPS |
 | Weather | Radar still and graphic area forecast (Canada) | NAV CANADA CFPS |
 | Weather | Radar still and regional forecast charts (contiguous US) | weather.gov, aviationweather.gov |
@@ -37,7 +38,8 @@ Long-press the widget to change its location later.
 | Aerodrome | Sketch and VFR terminal procedures charts (Canada) | your own chart pack, see below |
 
 The name in the top left corner is typed out letter by letter, in turn the app's and the
-section's; tap it to switch between Information and Tools.
+section's; tap it to switch between Information and Tools. **LIGHT** / **DARK** beside it turns
+the whole app black on white or back to white on black (the home-screen widget stays dark).
 
 History keeps one radar picture per three hours and one chart of each kind per valid time, for a
 week. A picture is kept whenever you look at it, and with every background update while the phone
@@ -69,14 +71,28 @@ that could not be loaded, or an hour the forecast has nothing for, is named unde
 with no smoke drawn on it only means "no smoke" when nothing is said there. The fire agencies'
 lists (Canada and US) can lag behind, most of all late in the season.
 
-Runway numbers are magnetic and METAR winds are true, so the wind along each runway uses the
-magnetic variation at the aerodrome (WMM2025). Runway numbers are rounded to 10 degrees: treat the
-components as close, not exact.
+The runway symbol shows the runways where they lie, to scale with each other and on their true
+bearings, drawn as the Canada Flight Supplement draws them: paved runways solid, grass and gravel
+dotted, water dashed, each number at the end it is painted on; closed runways are left out. The
+positions of the runway ends come from OurAirports. Where it does not have them for every runway
+of an aerodrome (many small strips), the runways are drawn through the middle instead, on their
+numbers and with their lengths in proportion.
+
+The red arrows move with the wind: a compass radius a second for every 22 kt, so 5 kt drifts and
+30 kt rushes, and when the METAR reports gusts they speed up to the gust speed every few seconds.
+
+METAR winds are true. Where the runway ends are known, the head and crosswind on each runway use
+the runway's real bearing. Where they are not, they use its number, which is magnetic and rounded
+to 10 degrees, turned true with the magnetic variation at the aerodrome (WMM2025): treat those as
+close, not exact.
+
+Press the altimeter setting of the current METAR to also see the pressure altitude at the
+aerodrome, and its temperature to see the density altitude.
 
 Swipe sideways to move between the Aerodrome and Weather tabs. Pull down to refresh, on the list
 and inside a location. Tap a radar picture, chart or sketch to see it full screen (pinch to zoom).
 
-Press any word of a METAR, TAF, SIGMET, AIRMET, pilot report or NOTAM on a location's screen to
+Press any word of a METAR, TAF, ATIS, SIGMET, AIRMET, pilot report or NOTAM on a location's screen to
 see what it means; press and hold to copy the whole report. On the Aerodrome tab, **Edit aerodrome
 data** lets you change or add frequencies, runways and the elevation, and add your own fields (a
 heading and free text). Lines you entered are marked "yours", and the built-in data can be
@@ -146,4 +162,4 @@ python3 tools/build_airports.py ourairports-data
 ```
 
 This rewrites `app/src/main/assets/airports.tsv` (Canada and US; airports and seaplane bases, each
-with its magnetic variation).
+with its magnetic variation, and each runway with where its two ends are when OurAirports knows).

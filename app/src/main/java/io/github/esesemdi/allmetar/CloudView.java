@@ -100,7 +100,7 @@ final class CloudView extends View {
         for (int i = 0; i < layers.size(); i++) {
             Sky.Layer l = layers.get(i);
             float y = rowY[i];
-            int color = l.ceiling ? ceilingColor : 0xFF8A8A8A;
+            int color = l.ceiling ? ceilingColor : Ui.DIM;
             if (l.ceiling) {
                 // the ceiling: a line right across at its base
                 paint.setStyle(Paint.Style.STROKE);
@@ -119,7 +119,7 @@ final class CloudView extends View {
                 } else {
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(Math.max(1, d));
-                    paint.setColor(0xFF4A4A4A);
+                    paint.setColor(Ui.FAINT);
                 }
                 canvas.drawRoundRect(box, 2 * d, 2 * d, paint);
             }

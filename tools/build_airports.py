@@ -10,6 +10,7 @@ balloonports or closed fields) with their runways and frequencies.
 Output format, tab separated, grouped per aerodrome and sorted by id:
   A  id  name  city  region  country  elevation_ft  lat  lon  type  other_codes
   R  low_end  high_end  length_ft  width_ft  surface  lighted(0/1)  closed(0/1)
+     low_lat  low_lon  high_lat  high_lon   (the last four empty when the ends are not known)
   F  type  description  mhz
 """
 import csv
@@ -23,6 +24,19 @@ COUNTRIES = {"CA", "US"}
 
 def clean(s):
     return " ".join((s or "").replace("\t", " ").split())
+
+
+def ends(r):
+    """Where the two ends of a runway are, to about a metre; four empty fields unless all are known and sane."""
+    try:
+        v = [float(r[k]) for k in ("le_latitude_deg", "le_longitude_deg", "he_latitude_deg", "he_longitude_deg")]
+    except (TypeError, ValueError):
+        return ("", "", "", "")
+    if not (-90 <= v[0] <= 90 and -90 <= v[2] <= 90 and -180 <= v[1] <= 180 and -180 <= v[3] <= 180):
+        return ("", "", "", "")
+    if abs(v[0] - v[2]) > 0.2 or abs(v[1] - v[3]) > 0.5 or (v[0] == v[2] and v[1] == v[3]):
+        return ("", "", "", "")  # ends 10 miles apart, or on top of each other: a slip in the data
+    return tuple("%.5f" % x for x in v)
 
 
 # decimal year the magnetic variation is worked out for
@@ -66,7 +80,7 @@ def main():
                 continue
             a["rw"].append((clean(r["le_ident"]), clean(r["he_ident"]), clean(r["length_ft"]), clean(r["width_ft"]),
                             clean(r["surface"]).upper(), "1" if r["lighted"] == "1" else "0",
-                            "1" if r["closed"] == "1" else "0"))
+                            "1" if r["closed"] == "1" else "0") + ends(r))
 
     with open(os.path.join(src, "airport-frequencies.csv"), encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):

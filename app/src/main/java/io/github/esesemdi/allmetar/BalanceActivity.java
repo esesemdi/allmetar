@@ -19,7 +19,7 @@ import java.util.Map;
 import io.github.esesemdi.allmetar.core.Json;
 
 /** Weight and balance: items with a weight and an arm; total weight, moment and centre of gravity. */
-public final class BalanceActivity extends Activity {
+public final class BalanceActivity extends BaseActivity {
     private static final String KEY = "wb";
     private static final String[] STARTING_ITEMS = {"Empty aircraft", "Front seats", "Rear seats", "Fuel", "Baggage"};
 
@@ -102,7 +102,7 @@ public final class BalanceActivity extends Activity {
         EditText e = new EditText(this);
         e.setSingleLine(true);
         e.setTextColor(Ui.FG);
-        e.setHintTextColor(0xFF5A5A5A);
+        e.setHintTextColor(Ui.FAINT);
         e.setHint(hint);
         e.setTextSize(number ? 16 : 14);
         if (number) {

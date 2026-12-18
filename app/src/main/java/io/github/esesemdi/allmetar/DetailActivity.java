@@ -53,6 +53,7 @@ import java.util.Objects;
 import io.github.esesemdi.allmetar.core.Airport;
 import io.github.esesemdi.allmetar.core.AirportIndex;
 import io.github.esesemdi.allmetar.core.Area;
+import io.github.esesemdi.allmetar.core.Atis;
 import io.github.esesemdi.allmetar.core.Category;
 import io.github.esesemdi.allmetar.core.Conditions;
 import io.github.esesemdi.allmetar.core.Decode;
@@ -66,6 +67,7 @@ import io.github.esesemdi.allmetar.core.Notam;
 import io.github.esesemdi.allmetar.core.Note;
 import io.github.esesemdi.allmetar.core.Obs;
 import io.github.esesemdi.allmetar.core.Runway;
+import io.github.esesemdi.allmetar.core.RunwayLayout;
 import io.github.esesemdi.allmetar.core.Sky;
 import io.github.esesemdi.allmetar.core.Station;
 import io.github.esesemdi.allmetar.core.Store;
@@ -79,7 +81,7 @@ import io.github.esesemdi.allmetar.core.Watch;
  * One location, on two pages: the aerodrome and its weather (forecast, reports, radar, charts,
  * upper winds, fires and smoke, and a week of history).
  */
-public final class DetailActivity extends Activity {
+public final class DetailActivity extends BaseActivity {
     static final String EXTRA_ID = "id";
     /** Optional: the page to open on (0 aerodrome, 1 weather). */
     static final String EXTRA_TAB = "tab";
@@ -90,8 +92,6 @@ public final class DetailActivity extends Activity {
     private static final String KEY_EDITING = "editing";
     private static final String[] TABS = {"AERODROME", "WEATHER"};
     private static final int WX = 1;
-    /** Background of the word whose explanation is showing. */
-    private static final int PRESSED = 0xFF9E9E9E;
     /** Dates in the METAR history. */
     private static final int DATE = 0xFF7A7A7A;
     private static final int REQUEST_CHARTS = 7;
@@ -147,6 +147,7 @@ public final class DetailActivity extends Activity {
     private String shownImporting;
     private String shownPictures;
     private double shownVariation = Double.NaN;
+    private List<Runway> shownPlaced;
     private final Runnable onChange = this::render;
     private final Runnable onPictures = this::picturesChanged;
     private final Runnable renderRest = () -> {
@@ -356,6 +357,12 @@ public final class DetailActivity extends Activity {
         if (Double.compare(variation, shownVariation) != 0) {
             dirty[WX] = true; // the wind on the runways is drawn with it
         }
+        // where the runways lie comes from the bundled table, also a moment after the first draw
+        List<Runway> placed = App.bundledRunways(this, id);
+        if (placed != shownPlaced) {
+            dirty[WX] = true;
+        }
+        shownPlaced = placed;
         if (!Objects.equals(importing, shownImporting)) {
             chartViews.clear(); // another chart pack may have other pictures under the same names
         }
@@ -371,7 +378,7 @@ public final class DetailActivity extends Activity {
         nameView.setText(progress != null ? progress : busy ? "UPDATING\u2026" : s.name);
         Metar newest = s.latestMetar();
         Ui.paintDot(dot, newest == null ? Category.UNKNOWN : Category.ofMetar(newest.raw), !s.near.isEmpty());
-        watchButton.setTextColor(s.watch.on ? ReportStyle.YELLOW : Ui.FG);
+        watchButton.setTextColor(s.watch.on ? Ui.yellow() : Ui.FG);
         for (int i = 0; i < TABS.length; i++) {
             tabLabels[i].setTextColor(i == tab ? Ui.FG : Ui.DIM);
             tabMarks[i].setBackgroundColor(i == tab ? Ui.FG : Ui.BG);
@@ -496,11 +503,14 @@ public final class DetailActivity extends Activity {
         final TextView t = Ui.text(this, "", sp, color, true);
         t.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
         // pilot reports run their fields together: those are taken apart so that each can be explained
-        final int[][] ranges = kind == Decode.AREA ? Decode.areaRanges(text) : Decode.wordRanges(text);
+        final int[][] ranges = kind == Decode.AREA ? Decode.areaRanges(text)
+                : kind == Decode.ATIS ? Decode.atisRanges(text) : Decode.wordRanges(text);
+        // an ATIS is read with its full stops, which mark its sentences, but they are not part of the words shown
+        final int[][] whole = kind == Decode.ATIS ? Decode.wordRanges(text) : ranges;
         final String[] tokens = new String[ranges.length];
         SpannableString span = new SpannableString(text);
         for (int k = 0; k < ranges.length; k++) {
-            tokens[k] = text.substring(ranges[k][0], ranges[k][1]);
+            tokens[k] = text.substring(whole[k][0], whole[k][1]);
             final int index = k;
             span.setSpan(new ClickableSpan() {
                 @Override
@@ -541,6 +551,12 @@ public final class DetailActivity extends Activity {
         return add(t);
     }
 
+    /** Something a screen knows about a word of a report beyond what the word itself says. */
+    private interface More {
+        /** A sentence or two to add to the word's explanation, or null. */
+        String of(String word);
+    }
+
     private void copy(String text) {
         ClipboardManager clipboard = getSystemService(ClipboardManager.class);
         if (clipboard == null) {
@@ -576,11 +592,14 @@ public final class DetailActivity extends Activity {
         int to = hit == null ? index : hit.to;
         StringBuilder heading = new StringBuilder();
         for (int k = from; k <= to; k++) {
-            heading.append(k > from ? " " : "").append(tokens[k]);
+            heading.append(k > from ? " " : "").append(view.getText().subSequence(ranges[k][0], ranges[k][1]));
         }
+        // what the screen itself can add to a word: the altitudes worked out from the current METAR
+        String more = view.getTag() instanceof More ? ((More) view.getTag()).of(tokens[index]) : null;
+        final String meaning = hit == null ? more : more == null ? hit.text : hit.text + "\n\n" + more;
 
         final Spannable text = (Spannable) view.getText();
-        final BackgroundColorSpan back = new BackgroundColorSpan(PRESSED);
+        final BackgroundColorSpan back = new BackgroundColorSpan(Ui.DIM);
         final ForegroundColorSpan fore = new ForegroundColorSpan(Ui.BG);
         text.setSpan(back, ranges[from][0], ranges[to][1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         text.setSpan(fore, ranges[from][0], ranges[to][1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -601,8 +620,8 @@ public final class DetailActivity extends Activity {
         head.setTypeface(head.getTypeface(), Typeface.BOLD);
         head.setMaxWidth(maxWidth - 2 * pad);
         box.addView(head, Ui.wrap());
-        TextView body = Ui.text(this, hit == null ? "No decode for this word." : hit.text, 13,
-                hit == null ? Ui.DIM : Ui.FG, false);
+        TextView body = Ui.text(this, meaning == null ? "No decode for this word." : meaning, 13,
+                meaning == null ? Ui.DIM : Ui.FG, false);
         body.setMaxWidth(maxWidth - 2 * pad);
         body.setPadding(0, Ui.dp(this, 6), 0, 0);
         box.addView(body, Ui.wrap());
@@ -787,9 +806,9 @@ public final class DetailActivity extends Activity {
     }
 
     /**
-     * The current METAR, taken apart: the cloud layers drawn with the ceiling marked, the wind
-     * blowing across the runways, and then in words the pressure and density altitude, the wind
-     * and every other group up to the remarks.
+     * The current METAR: the cloud layers drawn with the ceiling marked, the wind blowing across
+     * the runways with what it means for each of them, and then the report as it was sent, each
+     * word of which explains itself when pressed.
      */
     private void currentMetar(Station s, long now, boolean busy) {
         section("Current METAR");
@@ -817,39 +836,28 @@ public final class DetailActivity extends Activity {
             boolean low = c != null && c.hasCeiling() && c.ceilingFt < 500;
             LinearLayout.LayoutParams lp = Ui.fill();
             lp.topMargin = Ui.dp(this, 14);
-            content.addView(new CloudView(this, sky, low ? ReportStyle.RED : Ui.FG), lp);
+            content.addView(new CloudView(this, sky, low ? Ui.red() : Ui.FG), lp);
         }
 
-        // 2. the wind on the runways
-        // whole degrees, as it is shown and as it would be applied by hand
+        // 2. the wind on the runways: where they lie when that is known, otherwise through the
+        // middle on their numbers, turned true with the variation in whole degrees as by hand
         double variation = Double.isNaN(shownVariation) ? Double.NaN : Math.rint(shownVariation);
-        List<RunwayCompass.Strip> strips = new ArrayList<>();
-        for (Runway r : s.runways()) {
-            if (r.closed) {
-                continue;
-            }
-            int low = ToolActivity.heading(r.lowEnd);
-            int high = ToolActivity.heading(r.highEnd);
-            if (low < 0 && high < 0) {
-                continue;
-            }
-            String end = low >= 0 ? r.lowEnd : r.highEnd;
-            String other = low >= 0 ? r.highEnd : r.lowEnd;
-            strips.add(new RunwayCompass.Strip(end, other, trueHeading(end, variation)));
-        }
+        RunwayLayout layout = RunwayLayout.of(s.runways(), shownPlaced, variation);
         boolean blowing = o.windKt > 0 && o.windDir >= 0;
-        if (!strips.isEmpty() || blowing) {
+        if (!layout.strips.isEmpty() || blowing) {
             LinearLayout.LayoutParams lp = Ui.fill();
             lp.topMargin = Ui.dp(this, 18);
-            content.addView(new RunwayCompass(this, strips, blowing ? o.windDir : Double.NaN, o.windKt), lp);
+            content.addView(new RunwayCompass(this, layout, blowing ? o.windDir : Double.NaN, o.windKt, o.gustKt), lp);
         }
         if (blowing) {
-            for (RunwayCompass.Strip strip : strips) {
+            for (RunwayLayout.Strip strip : layout.strips) {
                 // the end that faces the wind
-                String end = strip.first;
+                String end = strip.lowEnd;
                 double heading = strip.heading;
-                if (E6B.headwind(heading, o.windDir, o.windKt) < 0 && ToolActivity.heading(strip.second) >= 0) {
-                    end = strip.second;
+                boolean hasLow = RunwayLayout.number(strip.lowEnd) >= 0;
+                boolean hasHigh = RunwayLayout.number(strip.highEnd) >= 0;
+                if (!hasLow || (E6B.headwind(heading, o.windDir, o.windKt) < 0 && hasHigh)) {
+                    end = strip.highEnd;
                     heading = E6B.norm(heading + 180);
                 }
                 runwayWind(end, heading, o.windDir, o.windKt, "");
@@ -857,7 +865,7 @@ public final class DetailActivity extends Activity {
                     runwayWind("", heading, o.windDir, o.gustKt, " IN GUSTS");
                 }
             }
-            if (!strips.isEmpty()) {
+            if (!layout.strips.isEmpty() && !layout.real) {
                 long v = Double.isNaN(variation) ? 0 : Math.round(Math.abs(variation));
                 small(Double.isNaN(variation) ? "VARIATION UNKNOWN: RUNWAY NUMBERS TAKEN AS TRUE"
                         : v == 0 ? "NO VARIATION" : "VARIATION " + v + "\u00b0" + (variation > 0 ? "E" : "W"))
@@ -865,74 +873,65 @@ public final class DetailActivity extends Activity {
             }
         }
 
-        // 3. in words: the altitudes worked out from it, the wind, and every other group before the remarks
+        // 3. the report itself; pressing a word explains it, and the altimeter setting and the
+        // temperature also say the pressure and the density altitude they give here
         View gap = new View(this);
-        content.addView(gap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 14)));
-        double elev = number(s.elevFt());
-        if (!Double.isNaN(elev) && !Double.isNaN(o.altimeter)) {
-            double pa = E6B.pressureAltitude(elev, o.altimeter);
-            meaning("PRESS ALT", Tools.n(pa, 0) + " ft");
-            if (o.tempC != Conditions.NO_TEMP) {
-                meaning("DENSITY ALT", Tools.n(E6B.densityAltitude(pa, o.tempC), 0) + " ft");
+        content.addView(gap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 10)));
+        TextView raw = words(m.raw, 13, Ui.FG, Decode.METAR, null);
+        final double elev = number(s.elevFt());
+        final double altimeter = o.altimeter;
+        final int temp = o.tempC;
+        if (!Double.isNaN(elev) && !Double.isNaN(altimeter)) {
+            final double pa = E6B.pressureAltitude(elev, altimeter);
+            raw.setTag((More) word -> {
+                if (word.matches("[AQ]\\d{4}=?")) {
+                    return "Pressure altitude here (elevation " + Tools.n(elev, 0) + " ft): " + Tools.n(pa, 0) + " ft.";
+                }
+                if (temp != Conditions.NO_TEMP && word.matches("M?\\d{2}/(M?\\d{2})?=?")) {
+                    return "Density altitude here: " + Tools.n(E6B.densityAltitude(pa, temp), 0) + " ft.";
+                }
+                return null;
+            });
+        }
+    }
+
+    /**
+     * The ATIS as text where it can be read (the digital ATIS of large US airports); for a
+     * Canadian aerodrome that has an ATIS, the way to NAV CANADA's page, the one place its text
+     * is published.
+     */
+    private void atis(Station s, long now) {
+        if (!s.atis.isEmpty()) {
+            section("ATIS");
+            if (s.atisAt > 0 && now - s.atisAt > 2 * 3600) {
+                warn("Read " + Ui.age(s.atisAt, now).toLowerCase(Locale.US) + " ago: it will have changed since.");
             }
+            for (int i = 0; i < s.atis.size(); i++) {
+                Atis.Item a = s.atis.get(i);
+                TextView title = small(a.title());
+                if (i > 0) {
+                    title.setPadding(0, Ui.dp(this, 14), 0, 0);
+                }
+                words(a.text, 13, Ui.FG, Decode.ATIS, null);
+            }
+            return;
         }
-        int[][] ranges = Decode.wordRanges(m.raw);
-        String[] words = new String[ranges.length];
-        for (int i = 0; i < words.length; i++) {
-            words[i] = m.raw.substring(ranges[i][0], ranges[i][1]);
+        if (!"CA".equals(s.country())) {
+            return;
         }
-        int start = 0;
-        for (int i = 0; i < words.length; i++) {
-            if (words[i].matches("\\d{6}Z")) {
-                start = i + 1;
+        String frequency = null;
+        for (Freq f : s.freqs()) {
+            if (f.type.toUpperCase(Locale.US).contains("ATIS")) {
+                frequency = f.mhz;
                 break;
             }
         }
-        int wind = c == null ? -1 : c.windWord;
-        if (wind >= start) {
-            explained(words, wind);
+        if (frequency == null) {
+            return;
         }
-        int done = start - 1;
-        for (int i = start; i < words.length; i++) {
-            if (words[i].equals("RMK")) {
-                break;
-            }
-            if (i == wind || i <= done) {
-                continue;
-            }
-            done = Math.max(done, explained(words, i));
-        }
-    }
-
-    /** One group of the METAR with what it says; returns the last word the explanation covers. */
-    private int explained(String[] words, int index) {
-        Decode.Hit hit = Decode.decode(Decode.METAR, words, index);
-        int from = hit == null ? index : hit.from;
-        int to = hit == null ? index : hit.to;
-        StringBuilder group = new StringBuilder();
-        for (int k = from; k <= to; k++) {
-            group.append(k > from ? " " : "").append(words[k]);
-        }
-        meaning(group.toString(), hit == null ? "\u2013" : hit.text);
-        return to;
-    }
-
-    /** A line of the decoded METAR: the group as it is written, and what it means. */
-    private void meaning(String group, String text) {
-        LinearLayout row = Ui.row(this);
-        row.setGravity(Gravity.TOP);
-        row.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
-        row.addView(Ui.text(this, group, 13, Ui.FG, true),
-                new LinearLayout.LayoutParams(Ui.dp(this, 116), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(Ui.text(this, text, 14, Ui.FG, false), Ui.weighted());
-        content.addView(row, Ui.fill());
-    }
-
-    /** Runway numbers are magnetic, except those marked T in the far north. */
-    private static double trueHeading(String end, double variation) {
-        int number = ToolActivity.heading(end);
-        return end.toUpperCase(Locale.US).endsWith("T") || Double.isNaN(variation) ? number
-                : E6B.norm(E6B.trueFromMagnetic(number, variation));
+        section("ATIS");
+        note("On " + frequency + " MHz. NAV CANADA publishes its text only on the NC-AeroView site.");
+        button("Open NC-AeroView", v -> openUrl(Atis.NAV_CANADA_PAGE));
     }
 
     private void runwayWind(String end, double heading, double windFrom, double speed, String suffix) {
@@ -1382,6 +1381,7 @@ public final class DetailActivity extends Activity {
         }
 
         currentMetar(s, now, busy);
+        atis(s, now);
 
         // the raw reports: METARs with the SIGMETs, AIRMETs and pilot reports among them, newest first
         List<Report> feed = new ArrayList<>();
@@ -1808,7 +1808,7 @@ public final class DetailActivity extends Activity {
             }
             if (kept == null) {
                 kept = new PictureView(this);
-                kept.setInverted(true);
+                kept.setInverted(!Ui.light); // the charts are black on white: turned over on a black screen
                 BitmapFactory.Options size = new BitmapFactory.Options();
                 size.inJustDecodeBounds = true;
                 BitmapFactory.decodeFile(chart.file.getPath(), size);
@@ -1822,7 +1822,7 @@ public final class DetailActivity extends Activity {
             content.addView(view, Ui.fill());
             view.setOnClickListener(v -> {
                 if (view.hasBitmap()) {
-                    ImageActivity.show(this, chart.file, id + " \u00b7 " + title.toUpperCase(Locale.US), true);
+                    ImageActivity.show(this, chart.file, id + " \u00b7 " + title.toUpperCase(Locale.US), !Ui.light);
                 }
             });
             Runnable fill = () -> {
